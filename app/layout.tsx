@@ -1,7 +1,8 @@
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
 import { Analytics } from "@vercel/analytics/next";
-import { SpeedInsights } from "@vercel/speed-insights/next";
+// Speed Insights requires the Vercel Pro plan — re-add @vercel/speed-insights
+// (<SpeedInsights /> here) if the project upgrades
 
 export const metadata: Metadata = {
   title: "PH Fuel Watch — Metro Manila pump prices",
@@ -24,7 +25,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body suppressHydrationWarning>
         {children}
         <Analytics />
-        <SpeedInsights />
       </body>
     </html>
   );

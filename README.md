@@ -60,11 +60,20 @@ Before deploying to Vercel: swap the file-based report storage in
 app/api/_lib/reports.ts for a managed DB (serverless filesystems are
 read-only) and move the in-memory rate limit to a KV store.
 
-Weekly auto-refresh (DOE publishes Tuesdays; run Wednesday morning):
+Weekly auto-refresh runs LOCALLY via launchd (doe.gov.ph's Cloudflare blocks
+GitHub-hosted runners, so the Actions workflow is manual-only):
 
+```sh
+# install the Wednesday 09:00 schedule (one-time)
+cp scripts/com.fuelwatch.weekly.plist ~/Library/LaunchAgents/
+launchctl load ~/Library/LaunchAgents/com.fuelwatch.weekly.plist
+
+# logs
+tail -f /tmp/fuelwatch-weekly.log
 ```
-0 9 * * 3 cd /Volumes/T7/work/oil && ./update_data.sh >> data/update.log 2>&1
-```
+
+The job fetches PDFs, rebuilds public/data, commits, and pushes — the push
+triggers the Vercel production deploy.
 
 Requires `pdfplumber` (`pip install pdfplumber`), `curl`, and for North Luzon
 OCR: `tesseract` + `pdftoppm` (poppler).

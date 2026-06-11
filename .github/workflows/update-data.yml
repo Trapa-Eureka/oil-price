@@ -1,10 +1,13 @@
-name: Weekly DOE price update
+name: DOE price update (manual)
 
+# NOTE: the weekly cron was removed — doe.gov.ph sits behind Cloudflare and
+# serves a block page (same 5KB template on every request) to GitHub-hosted
+# runner IPs, so scheduled scraping from Actions cannot work. The weekly
+# refresh runs on a local machine instead (see scripts/weekly_update.sh and
+# scripts/com.fuelwatch.weekly.plist). This workflow stays for manual retries
+# in case the block is ever lifted.
 on:
-  schedule:
-    # DOE publishes Tuesdays (PHT). Run Wednesday 09:00 PHT = 01:00 UTC.
-    - cron: "0 1 * * 3"
-  workflow_dispatch: {} # manual run button in the Actions tab
+  workflow_dispatch: {}
 
 permissions:
   contents: write

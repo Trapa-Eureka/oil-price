@@ -1,4 +1,8 @@
 import { icon } from "./icons";
+import { track } from "@vercel/analytics";
+
+// analytics must never break the app
+const safeTrack = (name, props) => { try { track(name, props); } catch (e) {} };
 
 /* Ported verbatim from web/index.html — imperative MapLibre app logic.
    Kept as a single init function (not React state) intentionally: the
@@ -254,6 +258,7 @@ document.getElementById("rsubmit").onclick = async () => {
     stationMarkers.clear();
     renderStations();
     openSheet(s);
+    safeTrack("report_submit", { fuel });
     toast(`Thanks! ${fmt(price)} reported for ${FUELS.find(f => f.key === fuel).label}`);
   } catch (e) {
     toast("Report failed: " + e.message);
@@ -263,7 +268,7 @@ document.getElementById("favBtn").onclick = () => {
   const s = stations.find(x => x.id === selectedId);
   if (!s) return;
   if (favs.has(s.id)) { favs.delete(s.id); toast("Removed from favorites"); }
-  else { favs.add(s.id); toast("Saved to favorites"); }
+  else { favs.add(s.id); safeTrack("favorite_add"); toast("Saved to favorites"); }
   saveFavs();
   document.getElementById("favIc").innerHTML =
     icon("heart", 21, { filled: favs.has(s.id), color: favs.has(s.id) ? "#ef4444" : undefined });
@@ -297,6 +302,7 @@ document.getElementById("asubmit").onclick = () => {
   saveAlerts();
   document.getElementById("aform").classList.remove("open");
   document.getElementById("alertLbl").textContent = `≤ ${fmt(target)}`;
+  safeTrack("alert_set", { fuel });
   toast(`Alert set: ${FUELS.find(f => f.key === fuel).label} at or below ${fmt(target)}`);
 };
 
@@ -422,7 +428,7 @@ function buildFilters() {
     const el = document.createElement("div");
     el.className = "fchip" + (f.key === fuel ? " active" : "");
     el.textContent = f.label;
-    el.onclick = () => { fuel = f.key; buildFilters(); refreshAll(); };
+    el.onclick = () => { fuel = f.key; safeTrack("fuel_switch", { fuel: f.key }); buildFilters(); refreshAll(); };
     box.appendChild(el);
   }
 }
@@ -525,6 +531,7 @@ searchInput.addEventListener("input", () => {
         const [name, ...rest] = it.display_name.split(", ");
         el.innerHTML = `<div>${name}</div><div class="sub">${rest.slice(0, 3).join(", ")}</div>`;
         el.onclick = () => {
+          safeTrack("search_select", { area: name });
           searchInput.value = name;
           searchResults.classList.remove("show");
           const zoom = ["city", "town", "state"].includes(it.addresstype) ? 12.5 : 14.5;

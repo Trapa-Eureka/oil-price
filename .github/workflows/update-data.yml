@@ -40,24 +40,24 @@ jobs:
         id: month
         run: echo "m=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
 
-      # GeoNames gazetteer + OSM stations change rarely — cache by month
-      - name: Restore monthly data cache
+      # GeoNames gazetteer changes rarely — cache by month.
+      # (OSM stations are NOT fetched here: Overpass rate-limits datacenter
+      # IPs, so data/stations_raw.json is committed to the repo instead.)
+      - name: Restore monthly gazetteer cache
         id: cache
         uses: actions/cache@v4
         with:
           path: |
             data/PH.txt
             data/admin2Codes.txt
-            data/stations_raw.json
           key: geodata-${{ runner.os }}-${{ steps.month.outputs.m }}
 
-      - name: Fetch gazetteer + stations (cache miss only)
+      - name: Fetch gazetteer (cache miss only)
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           curl -sL -o data/PH.zip https://download.geonames.org/export/dump/PH.zip
           unzip -o -q data/PH.zip PH.txt -d data/
           curl -sL -o data/admin2Codes.txt https://download.geonames.org/export/dump/admin2Codes.txt
-          python pipeline/fetch_stations.py data/stations_raw.json
 
       - name: Download latest DOE PDFs
         run: python pipeline/fetch_pdfs.py

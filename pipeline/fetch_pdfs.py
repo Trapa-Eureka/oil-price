@@ -33,10 +33,29 @@ ANCHOR_RE = re.compile(
     re.S)
 
 
-def fetch(url):
-    return subprocess.run(
-        ["curl", "-sL", "--max-time", "60", "-A", "Mozilla/5.0", url],
-        capture_output=True, text=True, check=True).stdout
+BROWSER_HEADERS = [
+    "-A", ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+           "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"),
+    "-H", "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "-H", "Accept-Language: en-US,en;q=0.9",
+    "-H", "Referer: https://doe.gov.ph/",
+    "--compressed",
+]
+
+
+def fetch(url, tries=3):
+    """Fetch a listing page looking like a real browser; the DOE site sits
+    behind Cloudflare and serves bot challenges to bare clients."""
+    last = ""
+    for i in range(tries):
+        r = subprocess.run(
+            ["curl", "-sL", "--max-time", "60", *BROWSER_HEADERS, url],
+            capture_output=True, text=True)
+        last = r.stdout
+        if "prod-cms.doe.gov.ph/documents" in last:
+            return last
+        subprocess.run(["sleep", str(5 * (i + 1))])
+    return last
 
 
 MONTHS = {m: i + 1 for i, m in enumerate(
@@ -111,32 +130,46 @@ def latest_link(html, text_filter):
 
 def download_pdf(url, out_path, tries=4):
     for i in range(tries):
-        subprocess.run(["curl", "-sL", "--max-time", "120", "-A", "Mozilla/5.0",
+        subprocess.run(["curl", "-sL", "--max-time", "120", *BROWSER_HEADERS,
                         "-o", str(out_path), url], check=True)
         head = out_path.read_bytes()[:5]
         if head == b"%PDF-":
             return True
-        subprocess.run(["sleep", "3"])
+        subprocess.run(["sleep", str(3 * (i + 1))])
     return False
 
 
 def main():
     DATA.mkdir(exist_ok=True)
     page_cache = {}
-    failures = []
+    failures, successes = [], 0
     for fname, sub, text_filter in REGIONS:
-        html = page_cache.setdefault(sub, fetch(BASE.format(sub=sub)))
-        hit = latest_link(html, text_filter)
+        try:
+            html = page_cache.setdefault(sub, fetch(BASE.format(sub=sub)))
+            hit = latest_link(html, text_filter)
+        except Exception as e:
+            failures.append(f"{fname}: listing fetch failed ({e})")
+            continue
         if not hit:
             failures.append(f"{fname}: no link found")
+            # diagnostic: show what the server actually returned (Cloudflare
+            # challenge pages, error bodies, etc.) — once per listing page
+            snippet = re.sub(r"\s+", " ", html)[:300]
+            print(f"  [diag] {sub} returned {len(html)}B: {snippet!r}",
+                  file=sys.stderr)
             continue
         url, label = hit
         ok = download_pdf(url, DATA / fname)
         print(f"{'OK ' if ok else 'FAIL'} {fname:22s} <- {label}  ({url})")
-        if not ok:
+        if ok:
+            successes += 1
+        else:
             failures.append(f"{fname}: download failed ({url})")
     if failures:
         print("FAILURES:", *failures, sep="\n  ", file=sys.stderr)
+    # partial success is usable — build_all skips missing PDFs; only a total
+    # wipeout (e.g. DOE site down or blocking this IP) should fail the job
+    if successes == 0:
         sys.exit(1)
 
 

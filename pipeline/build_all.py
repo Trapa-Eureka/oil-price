@@ -154,17 +154,36 @@ def main():
     areas = {}
     weeks = {}
 
+    # a region whose PDF failed to download is skipped with a warning rather
+    # than failing the whole build — the other regions still refresh
+    def region_pdf(fname):
+        p = DATA / fname
+        if not p.exists():
+            print(f"SKIP {fname}: not downloaded", file=sys.stderr)
+            return None
+        return p
+
     # --- NCR ---
-    ncr = parse_ncr(DATA / "doe_ncr.pdf")
-    weeks["Metro Manila"] = ncr["week"]
-    for city, products in ncr["cities"].items():
-        areas[f"{city}|Metro Manila"] = {
-            "city": city, "province": "Metro Manila", "region": "NCR",
-            "week": ncr["week"], "products": products}
+    if (p := region_pdf("doe_ncr.pdf")):
+        try:
+            ncr = parse_ncr(p)
+            weeks["Metro Manila"] = ncr["week"]
+            for city, products in ncr["cities"].items():
+                areas[f"{city}|Metro Manila"] = {
+                    "city": city, "province": "Metro Manila", "region": "NCR",
+                    "week": ncr["week"], "products": products}
+        except Exception as e:
+            print(f"SKIP NCR: parse failed ({e})", file=sys.stderr)
 
     # --- regional ---
     for fname, label, week_fallback in REGIONAL_PDFS:
-        r = parse_regional(DATA / fname)
+        if not (p := region_pdf(fname)):
+            continue
+        try:
+            r = parse_regional(p)
+        except Exception as e:
+            print(f"SKIP {label}: parse failed ({e})", file=sys.stderr)
+            continue
         week = r["week"] or week_fallback
         weeks[label] = week
         for key, a in r["areas"].items():
@@ -174,14 +193,20 @@ def main():
 
     # --- North Luzon (scanned PDF -> OCR) ---
     try:
-        r = parse_pages(ocr_pdf(DATA / "doe_nluzon.pdf"))
-        weeks["North Luzon"] = r["week"]
-        for key, a in r["areas"].items():
-            a["week"] = r["week"]
-            a["region"] = "North Luzon"
-            areas[key] = a
+        if (p := region_pdf("doe_nluzon.pdf")):
+            r = parse_pages(ocr_pdf(p))
+            weeks["North Luzon"] = r["week"]
+            for key, a in r["areas"].items():
+                a["week"] = r["week"]
+                a["region"] = "North Luzon"
+                areas[key] = a
     except Exception as e:
         print(f"North Luzon OCR skipped: {e}", file=sys.stderr)
+
+    if not areas:
+        print("No DOE PDFs parsed — aborting without overwriting data",
+              file=sys.stderr)
+        sys.exit(1)
 
     # --- geocode ---
     strays = {norm(a["city"]) for a in areas.values()} | \

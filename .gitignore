@@ -11,8 +11,9 @@ data/PH.zip
 data/admin2Codes.txt
 data/doe_*.pdf
 data/*.ocr.json
-data/stations_raw.json
 data/ocr_tmp/
+# note: data/stations_raw.json IS committed — CI must not depend on Overpass
+# (it rate-limits datacenter IPs); refresh it locally with fetch_stations.py
 
 # runtime user data
 data/reports.json

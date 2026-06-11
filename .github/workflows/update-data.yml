@@ -9,16 +9,26 @@ on:
 permissions:
   contents: write
 
+env:
+  # actions/cache@v4 still ships on Node 20; opt into Node 24 ahead of the
+  # June 16, 2026 default switch (silences the deprecation warning)
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
 jobs:
   update:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+
+      # data/ is fully gitignored, so the checkout has no such directory —
+      # create it before anything tries to write there (curl exits 23 otherwise)
+      - name: Ensure data directory exists
+        run: mkdir -p data
 
       - name: Install OCR + PDF tools
         run: |

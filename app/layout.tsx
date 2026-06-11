@@ -5,9 +5,9 @@ import { Analytics } from "@vercel/analytics/next";
 // (<SpeedInsights /> here) if the project upgrades
 
 export const metadata: Metadata = {
-  title: "PH Fuel Watch — Metro Manila pump prices",
+  title: "PH Fuel Watch — Diesel & Gasoline Prices Across the Philippines",
   description:
-    "Live map of diesel and gasoline prices across the Philippines, from DOE weekly monitoring and crowdsourced reports.",
+    "Nationwide fuel price map for the Philippines: diesel and gasoline prices at 10,000+ stations in Metro Manila, Luzon, Visayas, and Mindanao — from DOE weekly monitoring and driver reports.",
 };
 
 export const viewport: Viewport = {

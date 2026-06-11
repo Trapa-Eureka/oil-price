@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""Build web/data/prices.json + stations.json from DOE PDFs, GeoNames, OSM.
+
+Steps:
+1. Parse NCR PDF (city x brand) and regional PDFs (province/municipality x brand).
+2. Geocode each DOE area against the GeoNames PH gazetteer (offline files in
+   data/): exact name match scoped to province, highest population wins.
+   Garbled overprinted labels (two names' glyphs interleaved by the PDF) are
+   recovered by subsequence matching against same-province places.
+3. Assign every OSM station to the nearest geocoded area (<= MAX_KM).
+"""
+import json
+import math
+import re
+import sys
+import unicodedata
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from parse_doe_pdf import parse as parse_ncr
+from parse_doe_regional import parse as parse_regional, parse_pages
+from ocr_pdf import ocr_pdf
+
+DATA = Path(__file__).parent.parent / "data"
+WEB = Path(__file__).parent.parent / "web" / "data"
+MAX_KM = 60.0
+
+REGIONAL_PDFS = [
+    ("doe_visayas.pdf", "Visayas", "June 2-8, 2026"),
+    ("doe_mindanao.pdf", "Mindanao", None),
+    ("doe_sluzon_iva.pdf", "South Luzon (IV-A)", None),
+    ("doe_sluzon_ivb.pdf", "South Luzon (IV-B)", None),
+    ("doe_sluzon_v.pdf", "South Luzon (V)", None),
+]
+
+
+def norm(s):
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
+    s = re.sub(r"\bprovince of\b|\bcity of\b|\bcity\b", "", s)
+    s = re.sub(r"\bsta\.?\b", "santa", s)
+    s = re.sub(r"\bsto\.?\b", "santo", s)
+    return re.sub(r"[^a-z]", "", s)
+
+
+def is_subsequence(needle, haystack):
+    it = iter(haystack)
+    return all(c in it for c in needle)
+
+
+def is_interleave(s, a, b):
+    """True if s is an interleaving of a and b (overprinted PDF labels)."""
+    if len(s) != len(a) + len(b):
+        return False
+    from functools import lru_cache
+
+    @lru_cache(maxsize=None)
+    def go(i, j):
+        k = i + j
+        if k == len(s):
+            return True
+        return (i < len(a) and a[i] == s[k] and go(i + 1, j)) or \
+               (j < len(b) and b[j] == s[k] and go(i, j + 1))
+    return go(0, 0)
+
+
+def deinterleave(garble, strays, candidates):
+    """Recover the real label from an overprinted one.
+
+    garble (normalized) should be an interleaving of one stray label and one
+    real candidate name; return the candidate, preferring unused ones.
+    """
+    hits = []
+    for stray in strays:
+        if stray == garble or not is_subsequence(stray, garble):
+            continue
+        for cand_key, cand_val in candidates:
+            if cand_key != stray and is_interleave(garble, stray, cand_key):
+                hits.append((cand_key, cand_val))
+    return hits
+
+
+def load_geonames():
+    """Index PH populated places: norm(name) -> [(lat, lon, pop, provname)]."""
+    admin2 = {}
+    with open(DATA / "admin2Codes.txt", encoding="utf-8") as f:
+        for line in f:
+            parts = line.rstrip("\n").split("\t")
+            if parts[0].startswith("PH."):
+                admin2[parts[0]] = parts[1]
+    index = {}
+    by_province = {}
+    with open(DATA / "PH.txt", encoding="utf-8") as f:
+        for line in f:
+            p = line.rstrip("\n").split("\t")
+            if p[6] not in ("P", "T"):  # populated places + islands (Boracay etc.)
+                continue
+            lat, lon = float(p[4]), float(p[5])
+            pop = int(p[14] or 0)
+            prov = admin2.get(f"PH.{p[10]}.{p[11]}", "")
+            entry = (lat, lon, pop, prov)
+            names = {p[1], p[2]} | set(p[3].split(",")) if p[3] else {p[1], p[2]}
+            for nm in names:
+                if nm:
+                    index.setdefault(norm(nm), []).append(entry)
+            by_province.setdefault(norm(prov), []).append((p[2], entry))
+    return index, by_province
+
+
+def geocode(city, province, index, by_province, used, strays, prov_norms):
+    nc, np_ = norm(city), norm(province)
+    # province label may itself be overprinted ("NegroAsk lOarniental")
+    if np_ and np_ not in by_province:
+        fixes = deinterleave(np_, prov_norms, [(p, p) for p in prov_norms])
+        if len({k for k, _ in fixes}) == 1:
+            np_ = fixes[0][0]
+    cands = index.get(nc, [])
+    if cands:
+        scoped = [c for c in cands if np_ and (np_ in norm(c[3]) or norm(c[3]) in np_)]
+        pick = max(scoped or cands, key=lambda c: c[2])
+        return pick[0], pick[1], city
+    if np_:
+        prov_places = [(norm(name), (name, entry))
+                       for name, entry in by_province.get(np_, [])]
+        # overprinted label = interleave of a stray label and the real name
+        hits = deinterleave(nc, strays, prov_places)
+        if not hits:  # fallback: real name as plain subsequence
+            hits = [(k, v) for k, v in prov_places
+                    if len(k) >= 4 and is_subsequence(k, nc)]
+        fresh = [v for k, v in hits if k not in used]
+        pool = fresh or [v for _, v in hits]
+        if pool:
+            # longer match explains more of the garble; population tie-breaks
+            name, e = max(pool, key=lambda v: (len(norm(v[0])), v[1][2]))
+            return e[0], e[1], name
+        # OCR misreads ("LATRIDINDAD"): fuzzy match within the province
+        import difflib
+        close = difflib.get_close_matches(
+            nc, [k for k, _ in prov_places], n=1, cutoff=0.8)
+        if close:
+            name, e = dict(prov_places)[close[0]]
+            return e[0], e[1], name
+    return None
+
+
+def haversine_km(a, b):
+    lat1, lon1, lat2, lon2 = map(math.radians, [a[0], a[1], b[0], b[1]])
+    h = math.sin((lat2 - lat1) / 2) ** 2 + \
+        math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return 6371 * 2 * math.asin(math.sqrt(h))
+
+
+def main():
+    index, by_province = load_geonames()
+    areas = {}
+    weeks = {}
+
+    # --- NCR ---
+    ncr = parse_ncr(DATA / "doe_ncr.pdf")
+    weeks["Metro Manila"] = ncr["week"]
+    for city, products in ncr["cities"].items():
+        areas[f"{city}|Metro Manila"] = {
+            "city": city, "province": "Metro Manila", "region": "NCR",
+            "week": ncr["week"], "products": products}
+
+    # --- regional ---
+    for fname, label, week_fallback in REGIONAL_PDFS:
+        r = parse_regional(DATA / fname)
+        week = r["week"] or week_fallback
+        weeks[label] = week
+        for key, a in r["areas"].items():
+            a["week"] = week
+            a["region"] = label
+            areas[key] = a
+
+    # --- North Luzon (scanned PDF -> OCR) ---
+    try:
+        r = parse_pages(ocr_pdf(DATA / "doe_nluzon.pdf"))
+        weeks["North Luzon"] = r["week"]
+        for key, a in r["areas"].items():
+            a["week"] = r["week"]
+            a["region"] = "North Luzon"
+            areas[key] = a
+    except Exception as e:
+        print(f"North Luzon OCR skipped: {e}", file=sys.stderr)
+
+    # --- geocode ---
+    strays = {norm(a["city"]) for a in areas.values()} | \
+             {norm(a["province"]) for a in areas.values() if a["province"]}
+    prov_norms = set(by_province.keys())
+    used = set()
+    geocoded, dropped = {}, []
+    for key, a in areas.items():
+        hit = geocode(a["city"], a["province"], index, by_province, used,
+                      strays, prov_norms)
+        if not hit:
+            dropped.append(f'{a["city"]} ({a["province"]})')
+            continue
+        lat, lon, resolved = hit
+        used.add(norm(resolved))
+        a["city"] = resolved.title() if resolved.isupper() else resolved
+        if a["province"].isupper():
+            a["province"] = a["province"].title()
+        a["lat"], a["lon"] = round(lat, 5), round(lon, 5)
+        geocoded[key] = a
+    print(f"areas: {len(areas)}  geocoded: {len(geocoded)}  dropped: {len(dropped)}")
+    if dropped:
+        print("  dropped:", "; ".join(dropped[:15]))
+
+    # --- stations ---
+    stations = json.loads((DATA / "stations_raw.json").read_text())
+    centroids = [(a["lat"], a["lon"], key) for key, a in geocoded.items()]
+    assigned = 0
+    for s in stations:
+        best, dist = None, 1e9
+        for lat, lon, key in centroids:
+            d = haversine_km((s["lat"], s["lon"]), (lat, lon))
+            if d < dist:
+                best, dist = key, d
+        s["area"] = best if dist <= MAX_KM else None
+        assigned += s["area"] is not None
+    print(f"stations: {len(stations)}  assigned: {assigned}")
+
+    WEB.mkdir(parents=True, exist_ok=True)
+    payload_prices = json.dumps({"weeks": weeks, "areas": geocoded}, ensure_ascii=False)
+    payload_stations = json.dumps(stations, ensure_ascii=False)
+    targets = [WEB, Path(__file__).parent.parent / "public" / "data"]
+    for t in targets:
+        t.mkdir(parents=True, exist_ok=True)
+        (t / "prices.json").write_text(payload_prices)
+        (t / "stations.json").write_text(payload_stations)
+    print("wrote prices.json + stations.json to", ", ".join(str(t) for t in targets))
+
+
+if __name__ == "__main__":
+    main()

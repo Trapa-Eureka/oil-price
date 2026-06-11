@@ -1,0 +1,23 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "fuel-map",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "server.py",
+        "8741"
+      ],
+      "port": 8741
+    },
+    {
+      "name": "next-dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
+      "autoPort": true
+    }
+  ]
+}

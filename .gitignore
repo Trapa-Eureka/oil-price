@@ -1,0 +1,18 @@
+node_modules/
+.next/
+next-env.d.ts
+# macOS / exFAT junk
+.DS_Store
+._*
+
+# large re-downloadable data (pipeline re-fetches these)
+data/PH.txt
+data/PH.zip
+data/admin2Codes.txt
+data/doe_*.pdf
+data/*.ocr.json
+data/stations_raw.json
+data/ocr_tmp/
+
+# runtime user data
+data/reports.json

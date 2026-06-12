@@ -52,11 +52,14 @@ async function loadFresh(): Promise<(Report & { photo?: string | null })[]> {
     .limit(10000);
   if (error) {
     // photo_url not migrated yet — degrade gracefully to the base columns
-    ({ data, error } = await client
+    // (rows lack photo_url, so widen the type explicitly)
+    const fallback = await client
       .from("reports")
       .select("station, fuel, price, created_at")
       .gt("created_at", since)
-      .limit(10000));
+      .limit(10000);
+    data = fallback.data as any;
+    error = fallback.error;
   }
   if (error) throw new Error(`reports select failed: ${error.message}`);
   return (data || []).map((r) => ({

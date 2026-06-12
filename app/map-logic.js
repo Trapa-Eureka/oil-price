@@ -867,8 +867,22 @@ Draggable.create(sheet, {
 
 /* ---------- stations along a route (OSRM) ---------- */
 const routePanel = document.getElementById("routePanel");
+
+/* the route panel sits where the "Search this area" button floats — push the
+   button below the panel while it's open, restore when it closes */
+function syncResearchPosition() {
+  const btn = document.getElementById("researchBtn");
+  if (routePanel.style.display !== "none") {
+    const r = routePanel.getBoundingClientRect();
+    btn.style.top = `${r.bottom + 10}px`;
+  } else {
+    btn.style.top = ""; // stylesheet default
+  }
+}
+
 document.getElementById("routeBtn").onclick = () => {
   routePanel.style.display = routePanel.style.display === "none" ? "flex" : "none";
+  syncResearchPosition();
   if (routePanel.style.display !== "none")
     document.getElementById("routeTo").focus({ preventScroll: true });
 };
@@ -885,6 +899,7 @@ function clearRoute() {
 document.getElementById("routeClose").onclick = () => {
   clearRoute();
   routePanel.style.display = "none";
+  syncResearchPosition();
 };
 
 function gmapsDir({ origin, dest, waypoint, navigate }) {

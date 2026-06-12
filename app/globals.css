@@ -154,6 +154,7 @@
     background: #fff; border: none; border-radius: 999px; padding: 11px 20px;
     font-size: 15px; font-weight: 700; color: var(--ink);
     box-shadow: 0 2px 10px rgba(0,0,0,.18); cursor: pointer;
+    white-space: nowrap;
   }
   /* ---------- list panel ---------- */
   .listpanel {

@@ -59,6 +59,7 @@ export default function Home() {
             <div style={{ minWidth: 0 }}>
               <div className="nm" id="shName">—</div>
               <div className="sub" id="shSub">—</div>
+              <a className="pagelink" id="shPage" style={{ display: "none" }}></a>
             </div>
           </div>
           <div className="bigprice">

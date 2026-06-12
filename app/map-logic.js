@@ -12,10 +12,10 @@ export function initApp(maplibregl) {
   window.__fwInit = true;
 
 const FUELS = [
-  { key: "DIESEL", label: "Diesel" },
-  { key: "RON 91", label: "Gasoline · RON 91" },
-  { key: "RON 95", label: "Gasoline · RON 95" },
-  { key: "RON 97", label: "Gasoline · RON 97" },
+  { key: "DIESEL", label: "Diesel", slug: "diesel-price" },
+  { key: "RON 91", label: "Gasoline · RON 91", slug: "gasoline-ron91-price" },
+  { key: "RON 95", label: "Gasoline · RON 95", slug: "gasoline-ron95-price" },
+  { key: "RON 97", label: "Gasoline · RON 97", slug: "gasoline-ron97-price" },
 ];
 const BRAND_STYLE = {
   PETRON:      { bg: "#0050a0", txt: "P" },
@@ -215,6 +215,18 @@ function openSheet(s) {
   const areaName = pr && pr.area ? `${pr.area.city}, ${pr.area.province}` : "—";
   document.getElementById("shSub").textContent =
     `${s.brand === "INDEPENDENT" ? "Independent" : s.brand.charAt(0) + s.brand.slice(1).toLowerCase()} · ${s.town || areaName}`;
+  // link to the area's weekly summary page for the selected fuel (shareable,
+  // price-bearing OG preview)
+  const pageEl = document.getElementById("shPage");
+  const fDef = FUELS.find(f => f.key === fuel);
+  if (pr && pr.area && pr.area.slug && fDef.slug && pr.area.products[fuel]?.overall) {
+    pageEl.href = `/${fDef.slug}/${pr.area.slug}`;
+    pageEl.textContent = `${pr.area.city} ${fDef.label.replace("Gasoline · ", "")} weekly summary →`;
+    pageEl.style.display = "";
+    pageEl.onclick = () => safeTrack("area_page_click", { fuel });
+  } else {
+    pageEl.style.display = "none";
+  }
   document.getElementById("shFuel").textContent = FUELS.find(f => f.key === fuel).label;
   const rep = reportFor(s.id, fuel);
   if (rep) {

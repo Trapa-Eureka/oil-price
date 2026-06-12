@@ -256,3 +256,10 @@
   color: var(--muted); font-size: 13px;
 }
 .seo .seo-foot a { color: var(--blue); }
+
+/* area summary page link inside the bottom sheet */
+.sheet .pagelink {
+  display: inline-block; margin-top: 4px;
+  font-size: 12px; font-weight: 600; color: var(--blue); text-decoration: none;
+}
+.sheet .pagelink:hover { text-decoration: underline; }

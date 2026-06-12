@@ -13,9 +13,9 @@ export interface FuelDef {
 
 export const FUELS: FuelDef[] = [
   { slug: "diesel-price", key: "DIESEL", label: "Diesel", short: "Diesel" },
-  { slug: "ron91-price", key: "RON 91", label: "Gasoline RON 91", short: "RON 91" },
-  { slug: "ron95-price", key: "RON 95", label: "Gasoline RON 95", short: "RON 95" },
-  { slug: "ron97-price", key: "RON 97", label: "Gasoline RON 97", short: "RON 97" },
+  { slug: "gasoline-ron91-price", key: "RON 91", label: "Gasoline RON 91", short: "RON 91" },
+  { slug: "gasoline-ron95-price", key: "RON 95", label: "Gasoline RON 95", short: "RON 95" },
+  { slug: "gasoline-ron97-price", key: "RON 97", label: "Gasoline RON 97", short: "RON 97" },
 ];
 
 export interface SeoArea {
@@ -58,7 +58,9 @@ export async function loadAreas() {
   const areas: SeoArea[] = [];
   const bySlug = new Map<string, SeoArea>();
   for (const [key, a] of Object.entries<any>(prices.areas)) {
-    let slug = slugify(`${a.city}-${a.province}`);
+    // slug is baked into prices.json by build_all.py (single source shared
+    // with the map client); fall back to computing it for older data files
+    let slug = a.slug || slugify(`${a.city}-${a.province}`);
     while (bySlug.has(slug)) slug += "-2"; // collision guard
     const area: SeoArea = {
       key, slug,

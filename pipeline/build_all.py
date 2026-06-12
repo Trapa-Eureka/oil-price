@@ -282,6 +282,17 @@ def main():
     print(f"stations: {len(stations)}  assigned: {assigned}  "
           f"in-DOE-town: {town_matched}")
 
+    # SEO page slug, baked here so build and client share one source
+    used_slugs = set()
+    for key, a in geocoded.items():
+        slug = re.sub(r"[^a-z0-9]+", "-",
+                      unicodedata.normalize("NFKD", f"{a['city']}-{a['province']}")
+                      .encode("ascii", "ignore").decode().lower()).strip("-")
+        while slug in used_slugs:
+            slug += "-2"
+        used_slugs.add(slug)
+        a["slug"] = slug
+
     WEB.mkdir(parents=True, exist_ok=True)
     payload_prices = json.dumps({"weeks": weeks, "areas": geocoded}, ensure_ascii=False)
     payload_stations = json.dumps(stations, ensure_ascii=False)

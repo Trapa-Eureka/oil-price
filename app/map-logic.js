@@ -908,18 +908,41 @@ function distToSegKm(p, a, b) {
   return Math.hypot(px - t * bx, py - t * by);
 }
 
+/* destination geocoding: Photon (great at POI/building names, supports
+   location bias) first, Nominatim as fallback — both free, no keys */
+async function geocodeDest(q) {
+  const c = map.getCenter();
+  try {
+    const ph = await (await fetch(
+      `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5` +
+      `&lat=${c.lat}&lon=${c.lng}&lang=en`)).json();
+    const hit = (ph.features || []).find(f =>
+      (f.properties?.countrycode || "").toUpperCase() === "PH");
+    if (hit) return hit.geometry.coordinates; // [lng, lat]
+  } catch (e) {}
+  try {
+    const geo = await (await fetch(
+      "https://nominatim.openstreetmap.org/search?format=json&countrycodes=ph&limit=1&q=" +
+      encodeURIComponent(q), { headers: { "Accept-Language": "en" } })).json();
+    if (geo.length) return [+geo[0].lon, +geo[0].lat];
+  } catch (e) {}
+  return null;
+}
+
 async function runRoute() {
   const q = document.getElementById("routeTo").value.trim();
   if (q.length < 2) return;
   toast("Finding route…");
+  const to = await geocodeDest(q);
+  if (!to) { toast("Destination not found — try the pin button to pick on the map"); return; }
+  runRouteTo(to, q);
+}
+
+async function runRouteTo(to, label) {
+  toast("Finding route…");
   try {
     const from = savedLoc ? [savedLoc.lng, savedLoc.lat]
                           : [map.getCenter().lng, map.getCenter().lat];
-    const geo = await (await fetch(
-      "https://nominatim.openstreetmap.org/search?format=json&countrycodes=ph&limit=1&q=" +
-      encodeURIComponent(q), { headers: { "Accept-Language": "en" } })).json();
-    if (!geo.length) { toast("Destination not found"); return; }
-    const to = [+geo[0].lon, +geo[0].lat];
     const osrm = await (await fetch(
       `https://router.project-osrm.org/route/v1/driving/${from[0]},${from[1]};${to[0]},${to[1]}` +
       `?overview=full&geometries=geojson`)).json();
@@ -941,7 +964,7 @@ async function runRoute() {
       }
     }
     routeSet = ids;
-    routeDest = { lat: to[1], lng: to[0], label: q };
+    routeDest = { lat: to[1], lng: to[0], label };
     routeFrom = from;
     const nav = document.getElementById("routeNav");
     nav.href = gmapsDir({ origin: from, dest: to, navigate: true });
@@ -965,6 +988,23 @@ async function runRoute() {
   }
 }
 document.getElementById("routeGo").onclick = runRoute;
+
+/* pick the destination directly on the map (no name/address needed) */
+let pickingDest = false;
+document.getElementById("routePick").onclick = () => {
+  pickingDest = true;
+  map.getCanvas().style.cursor = "crosshair";
+  toast("Tap the map to set your destination");
+};
+map.on("click", e => {
+  if (!pickingDest) return;
+  pickingDest = false;
+  map.getCanvas().style.cursor = "";
+  const { lng, lat } = e.lngLat;
+  document.getElementById("routeTo").value = `Dropped pin (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+  safeTrack("route_pick_on_map");
+  runRouteTo([lng, lat], "Dropped pin");
+});
 document.getElementById("routeTo").addEventListener("keydown", e => {
   if (e.key === "Enter") runRoute();
 });

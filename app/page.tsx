@@ -6,6 +6,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import {
   Bell,
   Calculator,
+  MapPin,
   Heart,
   List,
   MessageCircle,
@@ -48,6 +49,7 @@ export default function Home() {
 
       <div className="routepanel" id="routePanel" style={{ display: "none" }}>
         <input id="routeTo" type="text" placeholder="Destination (e.g. Iloilo Airport)" autoComplete="off" />
+        <button className="cancel" id="routePick" title="Pick destination on the map"><MapPin size={16} className="lic" /></button>
         <button className="submit" id="routeGo">Go</button>
         <a className="submit navbtn" id="routeNav" target="_blank" rel="noopener"
            style={{ display: "none" }}><Navigation size={14} className="lic" /> Navigate</a>

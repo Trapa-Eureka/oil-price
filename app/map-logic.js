@@ -35,6 +35,10 @@ const BRAND_STYLE = {
   INDEPENDENT: { bg: "#6b7280", txt: "IN" },
 };
 const brandStyle = b => BRAND_STYLE[b] || BRAND_STYLE.INDEPENDENT;
+// escape外部-sourced strings before any innerHTML use (OSM names, geocoder
+// results) — blocks stored XSS via a maliciously named map feature
+const esc = s => String(s ?? "").replace(/[&<>"']/g,
+  c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const CITY_ZOOM_SPLIT = 13;
 
 let prices, stations, reports = {}, fuel = "DIESEL";
@@ -219,7 +223,7 @@ function buildCityMarkers() {
     el.className = "citychip";
     const n = counts[areaKey] || 0;
     const d = areaDelta(areaKey, fuel);
-    el.innerHTML = `<div class="cname">${a.city.replace(" City","")}${n ? ` (${n})` : ""}</div>
+    el.innerHTML = `<div class="cname">${esc(a.city.replace(" City",""))}${n ? ` (${n})` : ""}</div>
                     <div class="cprice">${min.toFixed(2)}</div>
                     ${d != null ? `<div class="cdelta ${d > 0 ? "up" : "down"}">${deltaText(d)}</div>` : ""}`;
     el.onclick = () => {
@@ -601,8 +605,8 @@ function buildList() {
       el.className = "lrow";
       el.innerHTML = `
         <div class="logo" style="background:${st.bg}">${st.txt}</div>
-        <div><div class="nm">${s.name}</div>
-             <div class="sub">${s.town || (area ? area.city + ", " + area.province : "—")}</div></div>
+        <div><div class="nm">${esc(s.name)}</div>
+             <div class="sub">${esc(s.town || (area ? area.city + ", " + area.province : "—"))}</div></div>
         <div class="pr"><div class="v">${p != null ? fmt(p) : "—"}</div>
              ${rep ? `<div class="tag">${icon("message-circle", 11)} ${rep.count} · ${agoText(rep.ts)}</div>` : ""}</div>`;
       el.onclick = () => {
@@ -628,9 +632,9 @@ function buildList() {
       const el = document.createElement("div");
       el.className = "lrow";
       el.innerHTML = `
-        <div class="logo" style="background:var(--blue)">${a.city.slice(0, 2)}</div>
-        <div><div class="nm">${a.city}</div>
-             <div class="sub">${a.province} · ${counts[key] || 0} stations</div></div>
+        <div class="logo" style="background:var(--blue)">${esc(a.city.slice(0, 2))}</div>
+        <div><div class="nm">${esc(a.city)}</div>
+             <div class="sub">${esc(a.province)} · ${counts[key] || 0} stations</div></div>
         <div class="pr"><div class="v">${fmt(p)}</div>
              <div class="tag">from</div></div>`;
       el.onclick = () => {
@@ -849,7 +853,7 @@ searchInput.addEventListener("input", () => {
         const el = document.createElement("div");
         el.className = "ritem";
         const [name, ...rest] = it.display_name.split(", ");
-        el.innerHTML = `<div>${name}</div><div class="sub">${rest.slice(0, 3).join(", ")}</div>`;
+        el.innerHTML = `<div>${esc(name)}</div><div class="sub">${esc(rest.slice(0, 3).join(", "))}</div>`;
         el.onclick = () => {
           safeTrack("search_select", { area: name });
           searchInput.value = name;

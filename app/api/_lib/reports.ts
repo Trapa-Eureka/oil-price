@@ -91,6 +91,7 @@ export async function uploadPhoto(dataUrl: string, station: string): Promise<str
   if (!m) return null;
   const bytes = Buffer.from(m[1], "base64");
   if (bytes.length > 600_000) return null; // client compresses; hard cap anyway
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return null; // must be real JPEG
   const key = `${station.replace(/[^a-z0-9]/gi, "_")}/${Date.now()}.jpg`;
   const { error } = await client.storage
     .from("report-photos")

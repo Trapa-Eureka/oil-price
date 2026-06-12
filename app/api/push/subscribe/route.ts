@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db, FUELS } from "../../_lib/reports";
+import { db, FUELS, hashIp, rateLimited } from "../../_lib/reports";
 import { removeSub, saveSub } from "../../_lib/push";
 
 export const dynamic = "force-dynamic";
@@ -7,6 +7,10 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest) {
   if (!db()) {
     return NextResponse.json({ error: "storage not configured" }, { status: 503 });
+  }
+  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+  if (await rateLimited(hashIp(ip))) {
+    return NextResponse.json({ error: "rate limited" }, { status: 429 });
   }
   try {
     const d = await req.json();

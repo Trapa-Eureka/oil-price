@@ -33,11 +33,21 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
     `${f.label} in ${a.city}, ${a.province} costs ${fmtP(lo)}–${fmtP(hi)} per liter this week` +
     `${e.common ? ` (common price ${fmtP(e.common)})` : ""}, based on DOE monitoring. ` +
     `Compare ${a.stationCount} stations on the live map.`;
+  // price-bearing share image (rendered by /api/og from these params)
+  const og = "/api/og?" + new URLSearchParams({
+    fuel: f.label,
+    place: `${a.city}, ${a.province}`,
+    lo: lo.toFixed(2),
+    hi: hi.toFixed(2),
+    week: a.week,
+  }).toString();
+  const images = [{ url: og, width: 1200, height: 630, alt: title }];
   return {
     title,
     description,
     alternates: { canonical: `/${f.slug}/${a.slug}` },
-    openGraph: { title, description, type: "article" },
+    openGraph: { title, description, type: "article", images },
+    twitter: { card: "summary_large_image", title, description, images },
   };
 }
 

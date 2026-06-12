@@ -7,9 +7,12 @@
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
-    height: 100%; overflow: hidden; overscroll-behavior: none;
+    height: 100%;
     font-family: -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
   }
+  /* the map app must never scroll (a translated-away sheet would otherwise be
+     scroll-revealed); SEO pages have no #map and scroll normally */
+  body:has(#map) { overflow: hidden; overscroll-behavior: none; }
   #map { position: absolute; inset: 0; }
 
   /* ---------- top bar ---------- */
@@ -218,3 +221,38 @@
 .rbadge svg { display: block; }
 .repline svg, .lrow .tag svg { vertical-align: -2px; margin-right: 2px; }
 .searchbox .lic { color: var(--muted); }
+
+/* ---------- programmatic SEO pages ---------- */
+.seo {
+  max-width: 680px; margin: 0 auto; padding: 28px 20px 60px;
+  color: var(--ink); line-height: 1.55;
+}
+.seo .seo-brand a { color: var(--blue); text-decoration: none; font-weight: 800; }
+.seo h1 { font-size: 28px; letter-spacing: -.5px; margin: 10px 0 4px; }
+.seo h2 { font-size: 18px; margin: 28px 0 10px; }
+.seo .seo-week { color: var(--muted); font-size: 14px; margin-bottom: 18px; }
+.seo .seo-price {
+  background: #f9fafb; border: 1px solid #eef0f3; border-radius: 16px;
+  padding: 18px 20px; margin-bottom: 14px;
+}
+.seo .seo-range { font-size: 32px; font-weight: 800; letter-spacing: -.5px; }
+.seo .seo-range span { font-size: 15px; font-weight: 500; color: var(--muted); margin-left: 6px; }
+.seo .seo-common { color: var(--muted); margin-top: 4px; }
+.seo .seo-cta {
+  display: inline-block; background: var(--blue); color: #fff; font-weight: 700;
+  border-radius: 12px; padding: 12px 18px; text-decoration: none; margin: 4px 0 8px;
+}
+.seo .seo-table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.seo .seo-table th, .seo .seo-table td {
+  text-align: left; padding: 9px 10px; border-bottom: 1px solid #f1f3f5;
+}
+.seo .seo-table th { color: var(--muted); font-weight: 600; font-size: 13px; }
+.seo .seo-links { list-style: none; padding: 0; margin: 0; }
+.seo .seo-links li { margin: 6px 0; }
+.seo .seo-links a { color: var(--blue); text-decoration: none; }
+.seo .seo-links a:hover { text-decoration: underline; }
+.seo .seo-foot {
+  margin-top: 36px; padding-top: 16px; border-top: 1px solid #f1f3f5;
+  color: var(--muted); font-size: 13px;
+}
+.seo .seo-foot a { color: var(--blue); }

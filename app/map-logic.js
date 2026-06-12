@@ -224,8 +224,11 @@ function openSheet(s) {
   document.getElementById("goBtn").href =
     `https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}`;
   sheet.classList.add("open");
+  // shareable URL: copying the address bar now links straight to this station
+  history.replaceState(null, "", `?station=${encodeURIComponent(s.id)}`);
 }
 map.on("click", () => { sheet.classList.remove("open"); selectedId = null;
+  history.replaceState(null, "", location.pathname);
   stationMarkers.forEach(m => m.getElement().classList.remove("selected")); });
 
 /* Mobile keyboards overlay the page instead of resizing it, hiding the
@@ -508,7 +511,34 @@ Promise.all([
   buildCityMarkers();
   renderStations();
   checkAlerts();
-  autoLocate();
+
+  /* deep links: /?station=<id> opens a station sheet, /?area=<key> flies to an
+     area, /?fuel=<key> pre-selects the fuel (SEO pages + shared URLs) */
+  const qp = new URLSearchParams(location.search);
+  const qpFuel = qp.get("fuel");
+  if (qpFuel && FUELS.some(f => f.key === qpFuel)) {
+    fuel = qpFuel;
+    buildFilters();
+    refreshAll();
+  }
+  const qpStation = qp.get("station");
+  const qpArea = qp.get("area");
+  let deepLinked = false;
+  if (qpStation) {
+    const s = stations.find(x => x.id === qpStation);
+    if (s) {
+      deepLinked = true;
+      map.jumpTo({ center: [s.lon, s.lat], zoom: 15 });
+      renderStations();
+      openSheet(s);
+    }
+  } else if (qpArea && prices.areas[qpArea]) {
+    const a = prices.areas[qpArea];
+    deepLinked = true;
+    map.jumpTo({ center: [a.lon, a.lat], zoom: 13.8 });
+    renderStations();
+  }
+  if (!deepLinked) autoLocate();
 
   /* -- "Search this area" button: re-query only on demand, like the reference app -- */
   const researchBtn = document.getElementById("researchBtn");

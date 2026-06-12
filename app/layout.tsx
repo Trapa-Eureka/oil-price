@@ -47,7 +47,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           which would otherwise log a hydration-mismatch error */}
       <body suppressHydrationWarning>
         {children}
-        <Analytics />
+        <Analytics debug={false} />
       </body>
     </html>
   );

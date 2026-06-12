@@ -101,6 +101,12 @@ const map = new maplibregl.Map({
   zoom: savedLoc ? 13.8 : 11,
   attributionControl: { compact: true },
 });
+// the tile style references a few sprite icons it does not ship; feed a
+// transparent pixel so maplibre stops warning about each of them
+const blankPixel = { width: 1, height: 1, data: new Uint8Array(4) };
+map.on("styleimagemissing", e => {
+  if (!map.hasImage(e.id)) map.addImage(e.id, blankPixel);
+});
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
 map.addControl(new maplibregl.GeolocateControl({ trackUserLocation: true }), "bottom-right");
 

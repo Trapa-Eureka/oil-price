@@ -18,6 +18,8 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: TITLE,
   description: DESCRIPTION,
+  appleWebApp: { capable: true, statusBarStyle: "default", title: "Fuel Watch" },
+  icons: { apple: "/icons/icon-192.png" },
   openGraph: {
     title: TITLE,
     description: DESCRIPTION,

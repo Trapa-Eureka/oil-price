@@ -320,7 +320,23 @@ function openSheet(s) {
       (pr ? `DOE band ${fmt(pr.range[0])}${pr.range[1] > pr.range[0] ? " – " + fmt(pr.range[1]) : ""}` : "")
       + (dR != null ? ` · ${deltaText(dR)} wk` : "");
     document.getElementById("shReported").innerHTML =
-      `${icon("message-circle", 12)} reported ${agoText(rep.ts)} · ${rep.count} report${rep.count > 1 ? "s" : ""}`;
+      `${icon("message-circle", 12)} reported ${agoText(rep.ts)} · ${rep.count} report${rep.count > 1 ? "s" : ""}`
+      + (rep.up ? ` · ${icon("thumbs-up", 12)} ${rep.up}` : "")
+      + ` <button class="upbtn" id="upBtn">${icon("thumbs-up", 11)} Confirm</button>`
+      + (rep.photo ? ` <a class="repthumb" href="${rep.photo}" target="_blank" rel="noopener"><img src="${rep.photo}" alt="price board photo"></a>` : "");
+    document.getElementById("upBtn").onclick = async () => {
+      try {
+        const r = await fetch("/api/confirm", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ station: s.id, fuel }),
+        });
+        if (!r.ok) throw new Error((await r.json()).error);
+        safeTrack("report_confirm", { fuel });
+        toast("Thanks for confirming!");
+        await loadReports();
+        openSheet(s);
+      } catch (e) { toast("Confirm failed: " + e.message); }
+    };
   } else {
     document.getElementById("shPrice").textContent = pr ? fmt(pr.range[0]) : "no data";
     const dN = pr && pr.area ? areaDelta(s.area, fuel) : null;
@@ -406,10 +422,12 @@ document.getElementById("rsubmit").onclick = async () => {
   try {
     const res = await fetch("/api/report", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ station: s.id, fuel, price }),
+      body: JSON.stringify({ station: s.id, fuel, price, photo: reportPhoto || undefined }),
     });
     if (!res.ok) throw new Error((await res.json()).error);
     document.getElementById("rprice").value = "";
+    reportPhoto = null;
+    document.getElementById("rphotoBtn").classList.remove("sel");
     await loadReports();
     stationMarkers.forEach(m => m.remove());
     stationMarkers.clear();
@@ -446,12 +464,51 @@ document.getElementById("alertBtn").onclick = () => {
 document.getElementById("acancel").onclick = () =>
   document.getElementById("aform").classList.remove("open");
 document.getElementById("aremove").onclick = () => {
+  const removed = alerts[selectedId];
   delete alerts[selectedId];
   saveAlerts();
+  if (removed) disablePushAlert(selectedId, removed.fuel);
   document.getElementById("aform").classList.remove("open");
   document.getElementById("alertLbl").textContent = "Alert";
   toast("Alert removed");
 };
+/* web push: alerts also notify when the app is closed (weekly dispatch) */
+function urlB64(s) {
+  const pad = "=".repeat((4 - (s.length % 4)) % 4);
+  const raw = atob((s + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
+}
+
+async function enablePushAlert(station, target) {
+  const pub = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+  if (!pub || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
+  if ((await Notification.requestPermission()) !== "granted") return;
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.subscribe({
+    userVisibleOnly: true, applicationServerKey: urlB64(pub),
+  });
+  const res = await fetch("/api/push/subscribe", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      subscription: sub.toJSON(), station: station.id, fuel, target,
+      name: `${station.name}${station.town ? " · " + station.town : ""}`,
+    }),
+  });
+  if (res.ok) toast("Push alert on — you'll be notified even when closed");
+}
+
+async function disablePushAlert(stationId, fuelKey) {
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (!sub) return;
+    await fetch("/api/push/subscribe", {
+      method: "DELETE", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ endpoint: sub.endpoint, station: stationId, fuel: fuelKey }),
+    });
+  } catch (e) {}
+}
+
 document.getElementById("asubmit").onclick = () => {
   const target = parseFloat(document.getElementById("aprice").value);
   if (!(target >= 30 && target <= 250)) { toast("Enter a target between ₱30 and ₱250"); return; }
@@ -461,6 +518,8 @@ document.getElementById("asubmit").onclick = () => {
   document.getElementById("alertLbl").textContent = `≤ ${fmt(target)}`;
   safeTrack("alert_set", { fuel });
   toast(`Alert set: ${FUELS.find(f => f.key === fuel).label} at or below ${fmt(target)}`);
+  const st = stations.find(x => x.id === selectedId);
+  if (st) enablePushAlert(st, target).catch(() => {});
 };
 
 function checkAlerts() {
@@ -807,6 +866,32 @@ searchInput.addEventListener("input", () => {
 document.addEventListener("click", e => {
   if (!e.target.closest(".searchbox")) searchResults.classList.remove("show");
 });
+
+/* ---------- report photo attachment ---------- */
+let reportPhoto = null; // jpeg data URL, cleared after submit
+
+document.getElementById("rphotoBtn").onclick = () =>
+  document.getElementById("rphoto").click();
+
+document.getElementById("rphoto").onchange = async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    const img = await createImageBitmap(file);
+    const scale = Math.min(1, 1024 / Math.max(img.width, img.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(img.width * scale);
+    canvas.height = Math.round(img.height * scale);
+    canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+    reportPhoto = canvas.toDataURL("image/jpeg", 0.7);
+    document.getElementById("rphotoBtn").classList.add("sel");
+    toast("Photo attached");
+  } catch (err) {
+    reportPhoto = null;
+    toast("Could not read that image");
+  }
+  e.target.value = "";
+};
 
 /* ---------- trip cost calculator ---------- */
 const cform = document.getElementById("cform");

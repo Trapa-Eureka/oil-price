@@ -41,26 +41,35 @@ export function db(): SupabaseClient | null {
 export const hashIp = (ip: string) =>
   createHash("sha256").update(ip).digest("hex").slice(0, 24);
 
-async function loadFresh(): Promise<Report[]> {
+async function loadFresh(): Promise<(Report & { photo?: string | null })[]> {
   const client = db();
   if (!client) return [];
   const since = new Date(Date.now() - FRESH_SECS * 1000).toISOString();
-  const { data, error } = await client
+  let { data, error } = await client
     .from("reports")
-    .select("station, fuel, price, created_at")
+    .select("station, fuel, price, created_at, photo_url")
     .gt("created_at", since)
     .limit(10000);
+  if (error) {
+    // photo_url not migrated yet — degrade gracefully to the base columns
+    ({ data, error } = await client
+      .from("reports")
+      .select("station, fuel, price, created_at")
+      .gt("created_at", since)
+      .limit(10000));
+  }
   if (error) throw new Error(`reports select failed: ${error.message}`);
   return (data || []).map((r) => ({
     station: r.station,
     fuel: r.fuel,
     price: Number(r.price),
     ts: new Date(r.created_at).getTime() / 1000,
+    photo: r.photo_url || null,
   }));
 }
 
 export async function saveReport(
-  entry: { station: string; fuel: string; price: number },
+  entry: { station: string; fuel: string; price: number; photo_url?: string },
   ipHash: string,
 ): Promise<void> {
   const client = db();
@@ -69,6 +78,50 @@ export async function saveReport(
     .from("reports")
     .insert({ ...entry, ip_hash: ipHash });
   if (error) throw new Error(`report insert failed: ${error.message}`);
+}
+
+/* photo attachment -> Supabase Storage (bucket: report-photos, public read) */
+export async function uploadPhoto(dataUrl: string, station: string): Promise<string | null> {
+  const client = db();
+  if (!client) return null;
+  const m = dataUrl.match(/^data:image\/jpeg;base64,(.+)$/);
+  if (!m) return null;
+  const bytes = Buffer.from(m[1], "base64");
+  if (bytes.length > 600_000) return null; // client compresses; hard cap anyway
+  const key = `${station.replace(/[^a-z0-9]/gi, "_")}/${Date.now()}.jpg`;
+  const { error } = await client.storage
+    .from("report-photos")
+    .upload(key, bytes, { contentType: "image/jpeg" });
+  if (error) throw new Error(`photo upload failed: ${error.message}`);
+  return client.storage.from("report-photos").getPublicUrl(key).data.publicUrl;
+}
+
+/* one-tap "price is right" confirmations */
+export async function saveConfirm(station: string, fuel: string, ipHash: string) {
+  const client = db();
+  if (!client) throw new Error("storage not configured");
+  const { error } = await client
+    .from("confirms")
+    .insert({ station, fuel, ip_hash: ipHash });
+  if (error) throw new Error(`confirm insert failed: ${error.message}`);
+}
+
+async function loadConfirmCounts(): Promise<Map<string, number>> {
+  const client = db();
+  const out = new Map<string, number>();
+  if (!client) return out;
+  const since = new Date(Date.now() - FRESH_SECS * 1000).toISOString();
+  const { data, error } = await client
+    .from("confirms")
+    .select("station, fuel")
+    .gt("created_at", since)
+    .limit(20000);
+  if (error || !data) return out;
+  for (const r of data) {
+    const k = `${r.station}\u0000${r.fuel}`;
+    out.set(k, (out.get(k) || 0) + 1);
+  }
+  return out;
 }
 
 export async function rateLimited(ipHash: string): Promise<boolean> {
@@ -121,6 +174,7 @@ export async function plausible(
 
 /* ---- aggregation ---- */
 export async function summarize() {
+  const confirms = await loadConfirmCounts();
   const grouped = new Map<string, Report[]>();
   for (const r of await loadFresh()) {
     const key = `${r.station}\u0000${r.fuel}`;
@@ -140,7 +194,12 @@ export async function summarize() {
       if (!kept.length) kept = rs;
     }
     const latest = kept.reduce((a, b) => (b.ts > a.ts ? b : a));
-    (out[st] ||= {})[fuel] = { price: latest.price, ts: latest.ts, count: rs.length };
+    const photo = [...kept].reverse().find((r: any) => r.photo) as any;
+    (out[st] ||= {})[fuel] = {
+      price: latest.price, ts: latest.ts, count: rs.length,
+      photo: photo?.photo || null,
+      up: confirms.get(key) || 0,
+    };
   }
   return out;
 }

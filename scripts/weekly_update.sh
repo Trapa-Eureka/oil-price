@@ -23,3 +23,13 @@ fi
 git commit -m "data: DOE weekly price update ($(date '+%Y-%m-%d'))"
 git push origin main
 echo "pushed — Vercel redeploys automatically"
+
+# fire price-alert pushes once the new data is live (deploy takes ~2 min)
+SITE_URL="${SITE_URL:-https://oil-price-sigma.vercel.app}"
+CRON_SECRET=$(grep '^CRON_SECRET=' .env.local 2>/dev/null | cut -d= -f2)
+if [ -n "$CRON_SECRET" ]; then
+  echo "waiting for deploy, then dispatching push alerts…"
+  sleep 180
+  curl -s -X POST "$SITE_URL/api/push/dispatch" -H "x-cron-key: $CRON_SECRET" || true
+  echo ""
+fi

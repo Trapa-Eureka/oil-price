@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db, FUELS, hashIp, plausible, rateLimited, saveReport } from "../_lib/reports";
+import { db, FUELS, hashIp, plausible, rateLimited, saveReport, uploadPhoto } from "../_lib/reports";
 
 export const dynamic = "force-dynamic";
 
@@ -13,12 +13,13 @@ export async function POST(req: NextRequest) {
   if (await rateLimited(ipHash)) {
     return NextResponse.json({ error: "rate limited" }, { status: 429 });
   }
-  let station: string, fuel: string, price: number;
+  let station: string, fuel: string, price: number, photo: string | undefined;
   try {
     const data = await req.json();
     station = String(data.station).slice(0, 64);
     fuel = data.fuel;
     price = Math.round(parseFloat(data.price) * 100) / 100;
+    photo = typeof data.photo === "string" ? data.photo : undefined;
     if (!FUELS.has(fuel) || !(price >= 30 && price <= 250) || !station) {
       throw new Error("invalid");
     }
@@ -32,7 +33,11 @@ export async function POST(req: NextRequest) {
     );
   }
   try {
-    await saveReport({ station, fuel, price }, ipHash);
+    let photo_url: string | undefined;
+    if (photo) {
+      photo_url = (await uploadPhoto(photo, station)) || undefined;
+    }
+    await saveReport({ station, fuel, price, photo_url }, ipHash);
   } catch (e) {
     console.error(e);
     return NextResponse.json({ error: "storage error" }, { status: 500 });

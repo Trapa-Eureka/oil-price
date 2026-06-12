@@ -6,6 +6,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import {
   Bell,
   Calculator,
+  Camera,
   MapPin,
   Heart,
   List,
@@ -23,6 +24,9 @@ export default function Home() {
     initApp(maplibregl);
     // no cleanup: initApp guards against re-entry (window.__fwInit); the map
     // owns the page for the app's whole lifetime, matching the legacy build
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
   }, []);
 
   return (
@@ -88,6 +92,8 @@ export default function Home() {
         </div>
         <div className="rform" id="rform">
           <input id="rprice" type="number" step="0.01" min="30" max="250" placeholder="Pump price (₱/L)" />
+          <button className="cancel" id="rphotoBtn" title="Attach a photo of the price board"><Camera size={16} className="lic" /></button>
+          <input id="rphoto" type="file" accept="image/*" capture="environment" style={{ display: "none" }} />
           <button className="submit" id="rsubmit">Submit</button>
           <button className="cancel" id="rcancel"><X size={14} className="lic" /></button>
         </div>

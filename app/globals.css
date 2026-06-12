@@ -345,3 +345,16 @@
   text-decoration: none; display: inline-flex; align-items: center; gap: 5px;
   background: #059669;
 }
+
+/* report confirm + photo */
+.repline .upbtn {
+  border: 1px solid #dbeafe; background: #eff6ff; color: var(--blue);
+  border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 700;
+  cursor: pointer; margin-left: 6px; vertical-align: middle;
+  display: inline-flex; align-items: center; gap: 3px;
+}
+.repline .repthumb img {
+  height: 34px; border-radius: 6px; vertical-align: middle; margin-left: 6px;
+  border: 1px solid #e5e7eb;
+}
+.rform .cancel.sel { background: #dbeafe; color: var(--blue); }

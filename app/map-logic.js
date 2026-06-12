@@ -1,5 +1,8 @@
 import { icon } from "./icons";
 import { track } from "@vercel/analytics";
+import { gsap } from "gsap";
+import { Draggable } from "gsap/Draggable";
+gsap.registerPlugin(Draggable);
 
 // analytics must never break the app
 const safeTrack = (name, props) => { try { track(name, props); } catch (e) {} };
@@ -35,6 +38,15 @@ const brandStyle = b => BRAND_STYLE[b] || BRAND_STYLE.INDEPENDENT;
 const CITY_ZOOM_SPLIT = 13;
 
 let prices, stations, reports = {}, fuel = "DIESEL";
+let brandFilter = null;        // "SHELL" etc. or null = all
+let amenH24 = false;           // 24/7 stations only
+let routeSet = null;           // Set of station ids along the active route
+let routeDest = null;          // { lat, lng, label } of the active route's destination
+let routeFrom = null;          // [lng, lat] origin used for the route
+
+function stationOk(s) {
+  return (!brandFilter || s.brand === brandFilter) && (!amenH24 || s.h24);
+}
 let cityMarkers = [], stationMarkers = new Map(), selectedId = null;
 // area chip clicked: show that area's stations even below the zoom threshold,
 // so the chip's station count always matches what appears on screen
@@ -209,7 +221,7 @@ function buildCityMarkers() {
 
 function renderStations() {
   const z = map.getZoom();
-  const showStations = z >= CITY_ZOOM_SPLIT || !!focusArea;
+  const showStations = z >= CITY_ZOOM_SPLIT || !!focusArea || !!routeSet;
   cityMarkers.forEach(m => m.getElement().style.display = showStations ? "none" : "");
   if (!showStations) {
     stationMarkers.forEach(m => m.remove());
@@ -220,9 +232,12 @@ function renderStations() {
   let visible = stations.filter(s =>
     s.lat > b.getSouth() && s.lat < b.getNorth() &&
     s.lon > b.getWest() && s.lon < b.getEast());
-  if (focusArea && z < CITY_ZOOM_SPLIT) {
+  if (routeSet) {
+    visible = visible.filter(s => routeSet.has(s.id));
+  } else if (focusArea && z < CITY_ZOOM_SPLIT) {
     visible = visible.filter(s => s.tarea === focusArea);
   }
+  visible = visible.filter(stationOk);
   const vis = new Set();
   // color thresholds from visible min-prices
   const mins = visible.map(s => (priceFor(s, fuel) || {}).range?.[0]).filter(v => v != null).sort((a,b)=>a-b);
@@ -307,8 +322,20 @@ function openSheet(s) {
   document.getElementById("favLbl").textContent = favs.has(s.id) ? "Saved" : "Save";
   const al = alerts[s.id];
   document.getElementById("alertLbl").textContent = al ? `≤ ${fmt(al.target)}` : "Alert";
-  document.getElementById("goBtn").href =
-    `https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}`;
+  const goBtn = document.getElementById("goBtn");
+  if (routeSet && routeDest) {
+    goBtn.href = gmapsDir({
+      origin: routeFrom,
+      dest: [routeDest.lng, routeDest.lat],
+      waypoint: [s.lon, s.lat], // preview mode: navigate+waypoints can drop stops
+    });
+    document.getElementById("goLbl").textContent = "Go via here";
+    goBtn.onclick = () => safeTrack("nav_via_station");
+  } else {
+    goBtn.href = gmapsDir({ dest: [s.lon, s.lat], navigate: true });
+    document.getElementById("goLbl").textContent = "Go";
+    goBtn.onclick = null;
+  }
   sheet.classList.add("open");
   // shareable URL: copying the address bar now links straight to this station
   history.replaceState(null, "", `?station=${encodeURIComponent(s.id)}`);
@@ -469,10 +496,13 @@ function buildList() {
   if (stationMode) {
     document.getElementById("lTitle").textContent =
       listFavMode ? `${fuelLabel()} · favorites` : `${fuelLabel()} · stations in view`;
-    const pool = listFavMode
+    let pool = listFavMode
       ? stations.filter(s => favs.has(s.id))
-      : stations.filter(s => s.lat > b.getSouth() && s.lat < b.getNorth() &&
-                             s.lon > b.getWest() && s.lon < b.getEast());
+      : routeSet
+        ? stations.filter(s => routeSet.has(s.id))
+        : stations.filter(s => s.lat > b.getSouth() && s.lat < b.getNorth() &&
+                               s.lon > b.getWest() && s.lon < b.getEast());
+    if (!listFavMode) pool = pool.filter(stationOk);
     const visible = pool
       .map(s => ({ s, p: effectivePrice(s) }))
       .sort((a, c) => (a.p ?? 1e9) - (c.p ?? 1e9))
@@ -535,6 +565,10 @@ document.getElementById("listBtn").onclick = () => {
   sheet.classList.remove("open");
   buildList();
   listPanel.classList.add("open");
+  gsap.from("#lRows .lrow", {
+    y: 16, opacity: 0, duration: 0.28, stagger: 0.025,
+    ease: "power2.out", clearProps: "all", delay: 0.12,
+  });
 };
 document.getElementById("lClose").onclick = () => listPanel.classList.remove("open");
 document.getElementById("lFavToggle").onclick = () => {
@@ -543,6 +577,9 @@ document.getElementById("lFavToggle").onclick = () => {
 };
 
 /* ---------- fuel filter ---------- */
+const BRAND_LIST = ["PETRON", "SHELL", "CALTEX", "PHOENIX", "TOTAL", "FLYING V",
+                    "UNIOIL", "SEAOIL", "PTT", "JETTI", "INDEPENDENT"];
+
 function buildFilters() {
   const box = document.getElementById("fuelFilters");
   box.innerHTML = "";
@@ -553,7 +590,46 @@ function buildFilters() {
     el.onclick = () => { fuel = f.key; safeTrack("fuel_switch", { fuel: f.key }); buildFilters(); refreshAll(); };
     box.appendChild(el);
   }
+  // brand dropdown chip
+  const bchip = document.createElement("div");
+  bchip.className = "fchip" + (brandFilter ? " active" : "");
+  bchip.textContent = brandFilter
+    ? (brandFilter === "INDEPENDENT" ? "Independent" : brandFilter) + " ▾"
+    : "All brands ▾";
+  bchip.onclick = (ev) => {
+    ev.stopPropagation();
+    const pop = document.getElementById("brandPop");
+    if (pop.classList.contains("show")) { pop.classList.remove("show"); return; }
+    // anchor the popover directly under this chip (topbar-relative coords)
+    const tb = document.querySelector(".topbar").getBoundingClientRect();
+    const r = ev.currentTarget.getBoundingClientRect();
+    pop.style.top = `${r.bottom - tb.top + 6}px`;
+    pop.style.left = `${Math.max(0, Math.min(r.left - tb.left, tb.width - 200))}px`;
+    pop.innerHTML = "";
+    for (const b of [null, ...BRAND_LIST]) {
+      const it = document.createElement("div");
+      it.className = "ritem" + ((b || null) === brandFilter ? " sel" : "");
+      it.textContent = b === null ? "All brands" : (b === "INDEPENDENT" ? "Independent" : b);
+      it.onclick = () => {
+        brandFilter = b;
+        safeTrack("brand_filter", { brand: b || "all" });
+        pop.classList.remove("show");
+        buildFilters(); refreshAll();
+      };
+      pop.appendChild(it);
+    }
+    pop.classList.add("show");
+  };
+  box.appendChild(bchip);
+  // 24/7 toggle
+  const hchip = document.createElement("div");
+  hchip.className = "fchip" + (amenH24 ? " active" : "");
+  hchip.textContent = "24/7";
+  hchip.onclick = () => { amenH24 = !amenH24; buildFilters(); refreshAll(); };
+  box.appendChild(hchip);
 }
+document.addEventListener("click", () =>
+  document.getElementById("brandPop")?.classList.remove("show"));
 function refreshAll() {
   buildCityMarkers();
   stationMarkers.forEach(m => m.remove());
@@ -699,6 +775,164 @@ searchInput.addEventListener("input", () => {
 });
 document.addEventListener("click", e => {
   if (!e.target.closest(".searchbox")) searchResults.classList.remove("show");
+});
+
+/* ---------- trip cost calculator ---------- */
+const cform = document.getElementById("cform");
+document.getElementById("costBtn").onclick = () => {
+  document.getElementById("rform").classList.remove("open");
+  document.getElementById("aform").classList.remove("open");
+  cform.classList.toggle("open");
+  if (cform.classList.contains("open")) {
+    document.getElementById("cEff").value = localStorage.fw_eff || "";
+    document.getElementById("cDist").value = localStorage.fw_dist || "";
+    computeCost();
+    document.getElementById("cDist").focus({ preventScroll: true });
+  }
+};
+document.getElementById("cClose").onclick = () => cform.classList.remove("open");
+
+function computeCost() {
+  const eff = parseFloat(document.getElementById("cEff").value);
+  const dist = parseFloat(document.getElementById("cDist").value);
+  const out = document.getElementById("cResult");
+  const s = stations?.find(x => x.id === selectedId);
+  const price = s ? (reportFor(s.id, fuel)?.price ?? priceFor(s, fuel)?.range[0]) : null;
+  if (!(eff > 0) || !(dist > 0) || price == null) { out.textContent = "—"; return; }
+  localStorage.fw_eff = eff; localStorage.fw_dist = dist;
+  out.textContent = fmt((dist / eff) * price);
+}
+document.getElementById("cEff").oninput = computeCost;
+document.getElementById("cDist").oninput = computeCost;
+
+/* ---------- drag-to-dismiss bottom sheet ---------- */
+Draggable.create(sheet, {
+  type: "y",
+  trigger: sheet,
+  onPress() { sheet.style.transition = "none"; },
+  liveSnap: { y: v => Math.max(0, v) }, // only drag downward
+  onRelease() {
+    const drag = this;
+    if (drag.y > 90) {
+      gsap.to(sheet, {
+        y: sheet.offsetHeight + 40, duration: 0.22, ease: "power2.in",
+        onComplete() {
+          sheet.classList.remove("open");
+          selectedId = null;
+          stationMarkers.forEach(m => m.getElement().classList.remove("selected"));
+          history.replaceState(null, "", location.pathname);
+          gsap.set(sheet, { clearProps: "transform" });
+          sheet.style.transition = "";
+        },
+      });
+    } else {
+      gsap.to(sheet, {
+        y: 0, duration: 0.25, ease: "power2.out",
+        onComplete() { gsap.set(sheet, { clearProps: "transform" }); sheet.style.transition = ""; },
+      });
+    }
+  },
+});
+
+/* ---------- stations along a route (OSRM) ---------- */
+const routePanel = document.getElementById("routePanel");
+document.getElementById("routeBtn").onclick = () => {
+  routePanel.style.display = routePanel.style.display === "none" ? "flex" : "none";
+  if (routePanel.style.display !== "none")
+    document.getElementById("routeTo").focus({ preventScroll: true });
+};
+
+function clearRoute() {
+  routeSet = null;
+  routeDest = null;
+  routeFrom = null;
+  document.getElementById("routeNav").style.display = "none";
+  if (map.getLayer("routeLine")) map.removeLayer("routeLine");
+  if (map.getSource("route")) map.removeSource("route");
+  renderStations();
+}
+document.getElementById("routeClose").onclick = () => {
+  clearRoute();
+  routePanel.style.display = "none";
+};
+
+function gmapsDir({ origin, dest, waypoint, navigate }) {
+  const p = new URLSearchParams({ api: "1", travelmode: "driving" });
+  if (origin) p.set("origin", `${origin[1]},${origin[0]}`);
+  p.set("destination", `${dest[1]},${dest[0]}`);
+  if (waypoint) p.set("waypoints", `${waypoint[1]},${waypoint[0]}`);
+  if (navigate) p.set("dir_action", "navigate");
+  return "https://www.google.com/maps/dir/?" + p.toString();
+}
+
+function distToSegKm(p, a, b) {
+  const cos = Math.cos((p[1] * Math.PI) / 180);
+  const px = (p[0] - a[0]) * cos * 111, py = (p[1] - a[1]) * 111;
+  const bx = (b[0] - a[0]) * cos * 111, by = (b[1] - a[1]) * 111;
+  const len2 = bx * bx + by * by;
+  const t = len2 ? Math.max(0, Math.min(1, (px * bx + py * by) / len2)) : 0;
+  return Math.hypot(px - t * bx, py - t * by);
+}
+
+async function runRoute() {
+  const q = document.getElementById("routeTo").value.trim();
+  if (q.length < 2) return;
+  toast("Finding route…");
+  try {
+    const from = savedLoc ? [savedLoc.lng, savedLoc.lat]
+                          : [map.getCenter().lng, map.getCenter().lat];
+    const geo = await (await fetch(
+      "https://nominatim.openstreetmap.org/search?format=json&countrycodes=ph&limit=1&q=" +
+      encodeURIComponent(q), { headers: { "Accept-Language": "en" } })).json();
+    if (!geo.length) { toast("Destination not found"); return; }
+    const to = [+geo[0].lon, +geo[0].lat];
+    const osrm = await (await fetch(
+      `https://router.project-osrm.org/route/v1/driving/${from[0]},${from[1]};${to[0]},${to[1]}` +
+      `?overview=full&geometries=geojson`)).json();
+    if (osrm.code !== "Ok" || !osrm.routes?.length) { toast("No route found"); return; }
+    const coords = osrm.routes[0].geometry.coordinates;
+    // stations within ~800m of the route (bbox prefilter, then segment distance)
+    let w = 999, e = -999, so = 999, no = -999;
+    for (const c of coords) { w = Math.min(w, c[0]); e = Math.max(e, c[0]);
+                              so = Math.min(so, c[1]); no = Math.max(no, c[1]); }
+    const pad = 0.012;
+    const near = stations.filter(s =>
+      s.lon > w - pad && s.lon < e + pad && s.lat > so - pad && s.lat < no + pad);
+    const ids = new Set();
+    const step = Math.max(1, Math.floor(coords.length / 400)); // cap segment count
+    for (const s of near) {
+      const pt = [s.lon, s.lat];
+      for (let i = 0; i + step < coords.length; i += step) {
+        if (distToSegKm(pt, coords[i], coords[i + step]) < 0.8) { ids.add(s.id); break; }
+      }
+    }
+    routeSet = ids;
+    routeDest = { lat: to[1], lng: to[0], label: q };
+    routeFrom = from;
+    const nav = document.getElementById("routeNav");
+    nav.href = gmapsDir({ origin: from, dest: to, navigate: true });
+    nav.style.display = "";
+    nav.onclick = () => safeTrack("nav_handoff");
+    safeTrack("route_search", { found: ids.size });
+    if (map.getSource("route")) {
+      map.getSource("route").setData({ type: "Feature", geometry: osrm.routes[0].geometry });
+    } else {
+      map.addSource("route", { type: "geojson",
+        data: { type: "Feature", geometry: osrm.routes[0].geometry } });
+      map.addLayer({ id: "routeLine", type: "line", source: "route",
+        paint: { "line-color": "#2563eb", "line-width": 5, "line-opacity": 0.75 } });
+    }
+    map.fitBounds([[w, so], [e, no]], { padding: 60 });
+    map.once("moveend", renderStations);
+    renderStations();
+    toast(`${ids.size} stations along the route`);
+  } catch (e) {
+    toast("Routing failed — try again");
+  }
+}
+document.getElementById("routeGo").onclick = runRoute;
+document.getElementById("routeTo").addEventListener("keydown", e => {
+  if (e.key === "Enter") runRoute();
 });
 
   // debug/test handle: exposes closure state without leaking globals in use

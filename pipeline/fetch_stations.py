@@ -60,13 +60,21 @@ def main():
             continue
         brand = classify_brand(tags)
         name = tags.get("name") or tags.get("brand") or brand.title()
-        stations.append({
+        entry = {
             "id": f'{el["type"]}/{el["id"]}',
             "name": name,
             "brand": brand,
             "lat": round(lat, 6),
             "lon": round(lon, 6),
-        })
+        }
+        # amenity flags for map filters (only stored when true)
+        if tags.get("opening_hours", "").strip() == "24/7":
+            entry["h24"] = 1
+        if tags.get("car_wash") == "yes":
+            entry["wash"] = 1
+        if tags.get("shop") in ("convenience", "kiosk", "yes"):
+            entry["shop"] = 1
+        stations.append(entry)
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(stations, ensure_ascii=False))

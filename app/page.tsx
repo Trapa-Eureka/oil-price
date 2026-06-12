@@ -5,11 +5,13 @@ import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import {
   Bell,
+  Calculator,
   Heart,
   List,
   MessageCircle,
   Navigation,
   RotateCw,
+  Route,
   Search,
   X,
 } from "lucide-react";
@@ -33,12 +35,24 @@ export default function Home() {
           <div className="results" id="searchResults"></div>
         </div>
         <div className="filters" id="fuelFilters"></div>
+        <div className="brandpop" id="brandPop"></div>
         <div className="weekbadge" id="weekBadge">DOE week —</div>
         <div className="advbanner" id="advBanner" style={{ display: "none" }}></div>
       </div>
 
       <button className="research" id="researchBtn"><RotateCw size={14} className="lic" /> Search this area</button>
-      <button className="listbtn" id="listBtn"><List size={16} className="lic" /> List view</button>
+      <div className="bottombar">
+        <button className="listbtn" id="routeBtn"><Route size={16} className="lic" /> Route</button>
+        <button className="listbtn" id="listBtn"><List size={16} className="lic" /> List view</button>
+      </div>
+
+      <div className="routepanel" id="routePanel" style={{ display: "none" }}>
+        <input id="routeTo" type="text" placeholder="Destination (e.g. Iloilo Airport)" autoComplete="off" />
+        <button className="submit" id="routeGo">Go</button>
+        <a className="submit navbtn" id="routeNav" target="_blank" rel="noopener"
+           style={{ display: "none" }}><Navigation size={14} className="lic" /> Navigate</a>
+        <button className="cancel" id="routeClose"><X size={14} className="lic" /></button>
+      </div>
 
       <div className="listpanel" id="listPanel">
         <div className="lhead">
@@ -79,7 +93,14 @@ export default function Home() {
           <button className="act" id="favBtn"><span className="ic" id="favIc"><Heart size={21} /></span><span id="favLbl">Save</span></button>
           <button className="act" id="alertBtn"><span className="ic"><Bell size={21} /></span><span id="alertLbl">Alert</span></button>
           <button className="act" id="reportBtn"><span className="ic"><MessageCircle size={21} /></span>Report</button>
-          <a className="go" id="goBtn" target="_blank" rel="noopener"><Navigation size={16} className="lic" /> Go</a>
+          <button className="act" id="costBtn"><span className="ic"><Calculator size={21} /></span>Cost</button>
+          <a className="go" id="goBtn" target="_blank" rel="noopener"><Navigation size={16} className="lic" /> <span id="goLbl">Go</span></a>
+        </div>
+        <div className="rform cform" id="cform">
+          <input id="cEff" type="number" step="0.1" min="1" max="60" placeholder="km/L" />
+          <input id="cDist" type="number" step="1" min="1" max="3000" placeholder="km" />
+          <div className="cresult" id="cResult">—</div>
+          <button className="cancel" id="cClose"><X size={14} className="lic" /></button>
         </div>
         <div className="rform" id="aform">
           <input id="aprice" type="number" step="0.01" min="30" max="250" placeholder="Notify at or below (₱/L)" />

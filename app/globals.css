@@ -157,9 +157,17 @@
     position: absolute; left: 0; right: 0; bottom: 0; top: 30%; z-index: 25;
     background: #fff; border-radius: var(--sheet-radius) var(--sheet-radius) 0 0;
     box-shadow: 0 -6px 24px rgba(0,0,0,.18);
-    display: none; flex-direction: column;
+    display: flex; flex-direction: column;
+    transform: translateY(105%);
+    visibility: hidden; /* keep hidden from focus/screen readers when closed */
+    transition: transform .32s cubic-bezier(.32, .72, .33, 1),
+                visibility 0s linear .32s;
   }
-  .listpanel.open { display: flex; }
+  .listpanel.open {
+    transform: translateY(0);
+    visibility: visible;
+    transition: transform .32s cubic-bezier(.32, .72, .33, 1);
+  }
   .listpanel .lhead {
     padding: 14px 20px 10px; display: flex; align-items: center; gap: 10px;
     border-bottom: 1px solid #f3f4f6;

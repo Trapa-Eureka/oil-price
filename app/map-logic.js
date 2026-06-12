@@ -43,6 +43,22 @@ let amenH24 = false;           // 24/7 stations only
 let routeSet = null;           // Set of station ids along the active route
 let routeDest = null;          // { lat, lng, label } of the active route's destination
 let routeFrom = null;          // [lng, lat] origin used for the route
+const brandTownCount = new Map(); // "BRAND|Town, Province" -> station count
+
+const brandDisplay = b =>
+  b === "PTT" ? "PTT"
+  : b.toLowerCase().replace(/(^|\s)\w/g, c => c.toUpperCase());
+
+/* Waypoint for Google Maps handoff. Name strings make Google show the
+   station's name, but only safe when (brand, town) is unique in our data;
+   otherwise fall back to exact coordinates (label may snap to a neighbor). */
+function waypointFor(s) {
+  if (s.brand !== "INDEPENDENT" && s.town &&
+      brandTownCount.get(`${s.brand}|${s.town}`) === 1) {
+    return `${brandDisplay(s.brand)}, ${s.town}, Philippines`;
+  }
+  return [s.lon, s.lat];
+}
 
 function stationOk(s) {
   return (!brandFilter || s.brand === brandFilter) && (!amenH24 || s.h24);
@@ -327,7 +343,7 @@ function openSheet(s) {
     goBtn.href = gmapsDir({
       origin: routeFrom,
       dest: [routeDest.lng, routeDest.lat],
-      waypoint: [s.lon, s.lat], // preview mode: navigate+waypoints can drop stops
+      waypoint: waypointFor(s), // preview mode: navigate+waypoints can drop stops
     });
     document.getElementById("goLbl").textContent = "Go via here";
     goBtn.onclick = () => safeTrack("nav_via_station");
@@ -682,6 +698,15 @@ Promise.all([
   loadReports(),
 ]).then(([p, s, prev]) => {
   prices = p; stations = s; pricesPrev = prev;
+  // (brand, town) -> station count: a unique pair lets us pass the waypoint
+  // to Google Maps BY NAME (label shows the station) with no mismatch risk
+  brandTownCount.clear();
+  for (const st of s) {
+    if (st.town) {
+      const k = `${st.brand}|${st.town}`;
+      brandTownCount.set(k, (brandTownCount.get(k) || 0) + 1);
+    }
+  }
   buildAggs();
   document.getElementById("weekBadge").textContent =
     `DOE weekly data · ${Object.keys(p.areas).length} areas · ${s.length.toLocaleString()} stations nationwide`;
@@ -860,7 +885,10 @@ function gmapsDir({ origin, dest, waypoint, navigate }) {
   const p = new URLSearchParams({ api: "1", travelmode: "driving" });
   if (origin) p.set("origin", `${origin[1]},${origin[0]}`);
   p.set("destination", `${dest[1]},${dest[0]}`);
-  if (waypoint) p.set("waypoints", `${waypoint[1]},${waypoint[0]}`);
+  if (waypoint) {
+    p.set("waypoints",
+      typeof waypoint === "string" ? waypoint : `${waypoint[1]},${waypoint[0]}`);
+  }
   if (navigate) p.set("dir_action", "navigate");
   return "https://www.google.com/maps/dir/?" + p.toString();
 }

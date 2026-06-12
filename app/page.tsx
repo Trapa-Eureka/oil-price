@@ -34,6 +34,7 @@ export default function Home() {
         </div>
         <div className="filters" id="fuelFilters"></div>
         <div className="weekbadge" id="weekBadge">DOE week —</div>
+        <div className="advbanner" id="advBanner" style={{ display: "none" }}></div>
       </div>
 
       <button className="research" id="researchBtn"><RotateCw size={14} className="lic" /> Search this area</button>

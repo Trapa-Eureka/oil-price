@@ -126,6 +126,51 @@ function areaAgg(areaKey, fuelKey) {
   return e.overall[0];
 }
 
+/* week-over-week movement of an area's cheapest price */
+function areaDelta(areaKey, fuelKey) {
+  if (!pricesPrev) return null;
+  const cur = ((prices.areas[areaKey] || {}).products || {})[fuelKey]?.overall;
+  const old = ((pricesPrev.areas?.[areaKey] || {}).products || {})[fuelKey]?.overall;
+  if (!cur || !old) return null;
+  const d = cur[0] - old[0];
+  return Math.abs(d) < 0.005 ? null : d;
+}
+const deltaText = d => `${d > 0 ? "▲" : "▼"}₱${Math.abs(d).toFixed(2)}`;
+
+/* nationwide adjustment = median area delta (the weekly uniform adjustment) */
+function nationalDelta(fuelKey) {
+  if (!pricesPrev) return null;
+  const ds = [];
+  for (const key in prices.areas) {
+    const cur = prices.areas[key].products[fuelKey]?.overall;
+    const old = pricesPrev.areas?.[key]?.products?.[fuelKey]?.overall;
+    if (cur && old) ds.push(cur[0] - old[0]);
+  }
+  if (ds.length < 10) return null;
+  ds.sort((a, b) => a - b);
+  const med = ds[Math.floor(ds.length / 2)];
+  return Math.abs(med) < 0.05 ? null : med;
+}
+
+function showAdjustmentBanner() {
+  const el = document.getElementById("advBanner");
+  const d = nationalDelta("DIESEL"), g = nationalDelta("RON 95");
+  if (d == null && g == null) return;
+  const dismissedFor = localStorage.fw_adv_dismissed;
+  const weekLabel = prices.weeks["Metro Manila"] || "";
+  if (dismissedFor === weekLabel) return;
+  const parts = [];
+  if (d != null) parts.push(`Diesel ${deltaText(d)}`);
+  if (g != null) parts.push(`Gasoline ${deltaText(g)}`);
+  el.innerHTML = `This week's adjustment: <b>${parts.join(" · ")}</b> vs last week
+    <button id="advClose" aria-label="dismiss">✕</button>`;
+  el.style.display = "";
+  document.getElementById("advClose").onclick = () => {
+    localStorage.fw_adv_dismissed = weekLabel;
+    el.style.display = "none";
+  };
+}
+
 /* ---------- markers ---------- */
 function buildCityMarkers() {
   cityMarkers.forEach(m => m.remove());
@@ -139,8 +184,10 @@ function buildCityMarkers() {
     const el = document.createElement("div");
     el.className = "citychip";
     const n = counts[areaKey] || 0;
+    const d = areaDelta(areaKey, fuel);
     el.innerHTML = `<div class="cname">${a.city.replace(" City","")}${n ? ` (${n})` : ""}</div>
-                    <div class="cprice">${min.toFixed(2)}</div>`;
+                    <div class="cprice">${min.toFixed(2)}</div>
+                    ${d != null ? `<div class="cdelta ${d > 0 ? "up" : "down"}">${deltaText(d)}</div>` : ""}`;
     el.onclick = () => {
       const members = stations.filter(s => s.tarea === areaKey);
       if (members.length > 1) {
@@ -231,14 +278,18 @@ function openSheet(s) {
   const rep = reportFor(s.id, fuel);
   if (rep) {
     document.getElementById("shPrice").textContent = fmt(rep.price);
+    const dR = pr && pr.area ? areaDelta(s.area, fuel) : null;
     document.getElementById("shRange").textContent =
-      pr ? `DOE band ${fmt(pr.range[0])}${pr.range[1] > pr.range[0] ? " – " + fmt(pr.range[1]) : ""}` : "";
+      (pr ? `DOE band ${fmt(pr.range[0])}${pr.range[1] > pr.range[0] ? " – " + fmt(pr.range[1]) : ""}` : "")
+      + (dR != null ? ` · ${deltaText(dR)} wk` : "");
     document.getElementById("shReported").innerHTML =
       `${icon("message-circle", 12)} reported ${agoText(rep.ts)} · ${rep.count} report${rep.count > 1 ? "s" : ""}`;
   } else {
     document.getElementById("shPrice").textContent = pr ? fmt(pr.range[0]) : "no data";
+    const dN = pr && pr.area ? areaDelta(s.area, fuel) : null;
     document.getElementById("shRange").textContent =
-      pr && pr.range[1] > pr.range[0] ? `${fmt(pr.range[0])} – ${fmt(pr.range[1])}` : "";
+      (pr && pr.range[1] > pr.range[0] ? `${fmt(pr.range[0])} – ${fmt(pr.range[1])}` : "")
+      + (dN != null ? ` · ${deltaText(dN)} vs last week` : "");
     document.getElementById("shReported").textContent = "";
   }
   const srcLabel = { brand: "Brand price band", city: "Area-wide range",
@@ -533,12 +584,14 @@ function autoLocate() {
 }
 
 /* ---------- boot ---------- */
+let pricesPrev = null;
 Promise.all([
   fetch("data/prices.json").then(r => r.json()),
   fetch("data/stations.json").then(r => r.json()),
+  fetch("data/prices-prev.json").then(r => r.ok ? r.json() : null).catch(() => null),
   loadReports(),
-]).then(([p, s]) => {
-  prices = p; stations = s;
+]).then(([p, s, prev]) => {
+  prices = p; stations = s; pricesPrev = prev;
   buildAggs();
   document.getElementById("weekBadge").textContent =
     `DOE weekly data · ${Object.keys(p.areas).length} areas · ${s.length.toLocaleString()} stations nationwide`;
@@ -546,6 +599,7 @@ Promise.all([
   buildCityMarkers();
   renderStations();
   checkAlerts();
+  showAdjustmentBanner();
 
   /* deep links: /?station=<id> opens a station sheet, /?area=<key> flies to an
      area, /?fuel=<key> pre-selects the fuel (SEO pages + shared URLs) */

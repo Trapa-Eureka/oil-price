@@ -79,3 +79,43 @@ export async function loadAreas() {
 export const fuelBySlug = (slug: string) => FUELS.find((f) => f.slug === slug);
 
 export const fmtP = (v: number) => `₱${v.toFixed(2)}`;
+
+/* ---- nationwide cheapest rankings (/cheapest/[fuel]) ---- */
+export const rankSlug = (f: FuelDef) =>
+  f.slug.replace("gasoline-", "").replace("-price", ""); // diesel, ron91...
+
+export const fuelByRankSlug = (slug: string) =>
+  FUELS.find((f) => rankSlug(f) === slug);
+
+export async function getRanking(fuelKey: string, n = 10) {
+  const { areas } = await loadAreas();
+  const ranked = areas
+    .filter((a) => a.products[fuelKey]?.overall)
+    .map((a) => ({ area: a, lo: a.products[fuelKey].overall![0] }))
+    .sort((x, y) => x.lo - y.lo);
+  return { cheapest: ranked.slice(0, n), priciest: ranked.slice(-5).reverse(), total: ranked.length };
+}
+
+/* ---- 12-week price history (public/data/history.json) ---- */
+let histCache: { weeks: string[]; areas: Record<string, Record<string, ([number, number] | null)[]>> } | null | undefined;
+
+export async function loadHistory() {
+  if (histCache !== undefined) return histCache;
+  try {
+    histCache = JSON.parse(await fs.readFile(
+      path.join(process.cwd(), "public/data/history.json"), "utf-8"));
+  } catch {
+    histCache = null;
+  }
+  return histCache;
+}
+
+export async function areaHistory(areaKey: string, fuelKey: string) {
+  const h = await loadHistory();
+  const series = h?.areas?.[areaKey]?.[fuelKey];
+  if (!h || !series) return null;
+  const points = h.weeks
+    .map((week, i) => ({ week, lo: series[i] ? series[i]![0] : null }))
+    .filter((p) => p.lo != null) as { week: string; lo: number }[];
+  return points.length >= 2 ? points : null;
+}

@@ -293,6 +293,62 @@ def main():
         used_slugs.add(slug)
         a["slug"] = slug
 
+    pub = Path(__file__).parent.parent / "public" / "data"
+    pub.mkdir(parents=True, exist_ok=True)
+
+    # previous-week snapshot (powers the week-over-week delta badges):
+    # keep the outgoing prices.json when the week label set actually changes,
+    # so same-week re-runs don't clobber the real previous week
+    cur_file = pub / "prices.json"
+    if cur_file.exists():
+        try:
+            old = json.loads(cur_file.read_text())
+            if old.get("areas") and old.get("weeks") != weeks:
+                (pub / "prices-prev.json").write_text(
+                    json.dumps(old, ensure_ascii=False))
+                print("kept previous week for delta badges")
+        except Exception as e:
+            print(f"prices-prev skipped: {e}", file=sys.stderr)
+
+    # 12-week rolling history (powers the SEO-page trend charts)
+    HIST_FUELS = ["DIESEL", "RON 91", "RON 95", "RON 97"]
+    hist_file = pub / "history.json"
+    try:
+        hist = json.loads(hist_file.read_text())
+    except Exception:
+        hist = {"weeks": [], "areas": {}}
+    label = weeks.get("Metro Manila") or next(iter(weeks.values()), "")
+    replace_last = bool(hist["weeks"]) and hist["weeks"][-1] == label
+    if not replace_last:
+        hist["weeks"].append(label)
+    n_weeks = len(hist["weeks"])
+    for key, a in geocoded.items():
+        slot = hist["areas"].setdefault(key, {})
+        for fk in HIST_FUELS:
+            arr = slot.setdefault(fk, [])
+            while len(arr) < n_weeks - 1:  # pad areas that appeared late
+                arr.append(None)
+            e = (a["products"].get(fk) or {}).get("overall")
+            val = [round(e[0], 2), round(e[1], 2)] if e else None
+            if replace_last and len(arr) == n_weeks:
+                arr[-1] = val
+            else:
+                arr.append(val)
+    # areas absent this week still need column alignment
+    for key, slot in hist["areas"].items():
+        for fk in HIST_FUELS:
+            arr = slot.setdefault(fk, [])
+            while len(arr) < n_weeks:
+                arr.append(None)
+    if n_weeks > 12:  # rolling window
+        drop = n_weeks - 12
+        hist["weeks"] = hist["weeks"][drop:]
+        for slot in hist["areas"].values():
+            for fk in HIST_FUELS:
+                slot[fk] = slot[fk][drop:]
+    hist_file.write_text(json.dumps(hist, ensure_ascii=False))
+    print(f"history: {len(hist['weeks'])} week(s) tracked")
+
     WEB.mkdir(parents=True, exist_ok=True)
     payload_prices = json.dumps({"weeks": weeks, "areas": geocoded}, ensure_ascii=False)
     payload_stations = json.dumps(stations, ensure_ascii=False)

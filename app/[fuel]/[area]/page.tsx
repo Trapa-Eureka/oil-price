@@ -1,7 +1,35 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { FUELS, fuelBySlug, loadAreas, fmtP } from "@/lib/seo";
+import { FUELS, areaHistory, fuelBySlug, loadAreas, fmtP } from "@/lib/seo";
+
+/* server-rendered 12-week trend (no client JS): lowest price per week */
+function TrendChart({ points }: { points: { week: string; lo: number }[] }) {
+  const W = 640, H = 170, PX = 42, PY = 24;
+  const los = points.map((p) => p.lo);
+  const min = Math.min(...los), max = Math.max(...los);
+  const span = Math.max(max - min, 0.5);
+  const x = (i: number) =>
+    PX + (i * (W - 2 * PX)) / Math.max(points.length - 1, 1);
+  const y = (v: number) => H - PY - ((v - min) / span) * (H - 2 * PY);
+  const path = points.map((p, i) => `${x(i).toFixed(1)},${y(p.lo).toFixed(1)}`).join(" ");
+  const last = points[points.length - 1];
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} role="img"
+         aria-label={`Lowest price by week: ${points.map((p) => p.lo).join(", ")}`}
+         style={{ width: "100%", height: "auto" }}>
+      <polyline points={path} fill="none" stroke="#2563eb" strokeWidth="2.5"
+                strokeLinecap="round" strokeLinejoin="round" />
+      {points.map((p, i) => (
+        <circle key={i} cx={x(i)} cy={y(p.lo)} r="3.5" fill="#2563eb" />
+      ))}
+      <text x={PX} y={H - 4} fontSize="11" fill="#6b7280">{points[0].week}</text>
+      <text x={W - PX} y={H - 4} fontSize="11" fill="#6b7280" textAnchor="end">{last.week}</text>
+      <text x={x(points.length - 1) - 8} y={y(last.lo) - 10} fontSize="12"
+            fontWeight="700" fill="#111827" textAnchor="end">₱{last.lo.toFixed(2)}</text>
+    </svg>
+  );
+}
 
 export const dynamicParams = false;
 
@@ -60,6 +88,7 @@ export default async function AreaFuelPage({ params }: { params: Params }) {
 
   const e = a.products[f.key];
   const [lo, hi] = e.overall!;
+  const history = await areaHistory(a.key, f.key);
   const brands = Object.entries(e.brands).sort((x, y) => x[1][0] - y[1][0]);
   const mapHref = `/?area=${encodeURIComponent(a.key)}&fuel=${encodeURIComponent(f.key)}`;
   const otherFuels = FUELS.filter((x) => x.key !== f.key && a.products[x.key]?.overall);
@@ -81,6 +110,18 @@ export default async function AreaFuelPage({ params }: { params: Params }) {
       <a className="seo-cta" href={mapHref}>
         View {a.stationCount > 0 ? `${a.stationCount} stations` : "stations"} on the live map →
       </a>
+
+      <section>
+        <h2>{f.short} price trend in {a.city}</h2>
+        {history ? (
+          <TrendChart points={history} />
+        ) : (
+          <p className="seo-week">
+            Weekly history is accumulating — the trend chart appears once two
+            or more weeks of DOE data are collected.
+          </p>
+        )}
+      </section>
 
       {brands.length > 0 && (
         <section>

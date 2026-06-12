@@ -263,3 +263,23 @@
   font-size: 12px; font-weight: 600; color: var(--blue); text-decoration: none;
 }
 .sheet .pagelink:hover { text-decoration: underline; }
+
+/* week-over-week movement */
+.citychip .cdelta { font-size: 10px; font-weight: 700; margin-top: 1px; }
+.citychip .cdelta.up { color: #fecaca; }
+.citychip .cdelta.down { color: #bbf7d0; }
+
+/* weekly adjustment banner */
+.advbanner {
+  pointer-events: auto; align-self: flex-start;
+  background: #111827; color: #f9fafb; border-radius: 999px;
+  padding: 7px 12px; font-size: 12px;
+  box-shadow: 0 2px 8px rgba(0,0,0,.2);
+  display: flex; align-items: center; gap: 8px;
+}
+.advbanner b { font-weight: 700; }
+.advbanner button {
+  border: none; background: rgba(255,255,255,.15); color: #f9fafb;
+  border-radius: 999px; width: 18px; height: 18px; font-size: 10px;
+  cursor: pointer; line-height: 1;
+}

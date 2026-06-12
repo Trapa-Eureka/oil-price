@@ -1,12 +1,13 @@
-/* Crowdsourced price reports: storage + validation + aggregation.
-   Ported from server.py. Storage is a JSON file for local dev parity;
-   swap `loadReports`/`saveReport` for a managed DB (e.g. Supabase) before
-   deploying — serverless filesystems are read-only and per-instance. */
+/* Crowdsourced price reports: Supabase storage + validation + aggregation.
+
+   Table (see README/SQL): reports(id, station, fuel, price, ip_hash, created_at)
+   RLS is enabled with no policies — only this server (service key) can touch it. */
+import { createClient, SupabaseClient } from "@supabase/supabase-js";
+import { createHash } from "crypto";
 import { promises as fs } from "fs";
 import path from "path";
 
 const ROOT = process.cwd();
-const REPORTS_PATH = path.join(ROOT, "data", "reports.json");
 const PRICES_PATH = path.join(ROOT, "public", "data", "prices.json");
 const STATIONS_PATH = path.join(ROOT, "public", "data", "stations.json");
 
@@ -23,22 +24,67 @@ export interface Report {
   ts: number;
 }
 
-export async function loadReports(): Promise<Report[]> {
-  try {
-    return JSON.parse(await fs.readFile(REPORTS_PATH, "utf-8"));
-  } catch {
-    return [];
-  }
+/* ---- supabase client (server-only; service key bypasses RLS) ---- */
+let supa: SupabaseClient | null | undefined;
+
+export function db(): SupabaseClient | null {
+  if (supa !== undefined) return supa;
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_KEY;
+  supa = url && key
+    ? createClient(url, key, { auth: { persistSession: false } })
+    : null;
+  if (!supa) console.warn("SUPABASE_URL/SUPABASE_SERVICE_KEY not set — reports disabled");
+  return supa;
 }
 
-export async function saveReport(entry: Report): Promise<void> {
-  const reports = await loadReports();
-  reports.push(entry);
-  await fs.mkdir(path.dirname(REPORTS_PATH), { recursive: true });
-  await fs.writeFile(REPORTS_PATH, JSON.stringify(reports, null, 0));
+export const hashIp = (ip: string) =>
+  createHash("sha256").update(ip).digest("hex").slice(0, 24);
+
+async function loadFresh(): Promise<Report[]> {
+  const client = db();
+  if (!client) return [];
+  const since = new Date(Date.now() - FRESH_SECS * 1000).toISOString();
+  const { data, error } = await client
+    .from("reports")
+    .select("station, fuel, price, created_at")
+    .gt("created_at", since)
+    .limit(10000);
+  if (error) throw new Error(`reports select failed: ${error.message}`);
+  return (data || []).map((r) => ({
+    station: r.station,
+    fuel: r.fuel,
+    price: Number(r.price),
+    ts: new Date(r.created_at).getTime() / 1000,
+  }));
 }
 
-/* ---- DOE plausibility band ---- */
+export async function saveReport(
+  entry: { station: string; fuel: string; price: number },
+  ipHash: string,
+): Promise<void> {
+  const client = db();
+  if (!client) throw new Error("storage not configured");
+  const { error } = await client
+    .from("reports")
+    .insert({ ...entry, ip_hash: ipHash });
+  if (error) throw new Error(`report insert failed: ${error.message}`);
+}
+
+export async function rateLimited(ipHash: string): Promise<boolean> {
+  const client = db();
+  if (!client) return false;
+  const since = new Date(Date.now() - 3600 * 1000).toISOString();
+  const { count, error } = await client
+    .from("reports")
+    .select("id", { count: "exact", head: true })
+    .eq("ip_hash", ipHash)
+    .gt("created_at", since);
+  if (error) return false; // fail open: a broken limiter shouldn't block reports
+  return (count ?? 0) >= RATE_LIMIT;
+}
+
+/* ---- DOE plausibility band (from the bundled weekly JSON) ---- */
 let stationArea: Map<string, string> | null = null;
 let areaProducts: Record<string, any> | null = null;
 
@@ -75,10 +121,8 @@ export async function plausible(
 
 /* ---- aggregation ---- */
 export async function summarize() {
-  const now = Date.now() / 1000;
   const grouped = new Map<string, Report[]>();
-  for (const r of await loadReports()) {
-    if (now - r.ts > FRESH_SECS) continue;
+  for (const r of await loadFresh()) {
     const key = `${r.station}\u0000${r.fuel}`;
     if (!grouped.has(key)) grouped.set(key, []);
     grouped.get(key)!.push(r);
@@ -99,21 +143,4 @@ export async function summarize() {
     (out[st] ||= {})[fuel] = { price: latest.price, ts: latest.ts, count: rs.length };
   }
   return out;
-}
-
-/* ---- naive per-IP rate limit ----
-   In-memory: fine for a single local process, NOT meaningful on serverless
-   (each instance has its own memory) — replace with KV before deploying. */
-const ipHits = new Map<string, number[]>();
-
-export function rateLimited(ip: string): boolean {
-  const now = Date.now() / 1000;
-  const hits = (ipHits.get(ip) || []).filter((t) => now - t < 3600);
-  if (hits.length >= RATE_LIMIT) {
-    ipHits.set(ip, hits);
-    return true;
-  }
-  hits.push(now);
-  ipHits.set(ip, hits);
-  return false;
 }

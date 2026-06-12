@@ -1,11 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
-import { FUELS, plausible, rateLimited, saveReport } from "../_lib/reports";
+import { db, FUELS, hashIp, plausible, rateLimited, saveReport } from "../_lib/reports";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0] ?? "local";
-  if (rateLimited(ip)) {
+  if (!db()) {
+    return NextResponse.json(
+      { error: "reports storage not configured" }, { status: 503 });
+  }
+  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+  const ipHash = hashIp(ip);
+  if (await rateLimited(ipHash)) {
     return NextResponse.json({ error: "rate limited" }, { status: 429 });
   }
   let station: string, fuel: string, price: number;
@@ -26,6 +31,11 @@ export async function POST(req: NextRequest) {
       { status: 422 },
     );
   }
-  await saveReport({ station, fuel, price, ts: Date.now() / 1000 });
+  try {
+    await saveReport({ station, fuel, price }, ipHash);
+  } catch (e) {
+    console.error(e);
+    return NextResponse.json({ error: "storage error" }, { status: 500 });
+  }
   return NextResponse.json({ ok: true });
 }

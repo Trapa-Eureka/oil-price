@@ -36,6 +36,9 @@ const CITY_ZOOM_SPLIT = 13;
 
 let prices, stations, reports = {}, fuel = "DIESEL";
 let cityMarkers = [], stationMarkers = new Map(), selectedId = null;
+// area chip clicked: show that area's stations even below the zoom threshold,
+// so the chip's station count always matches what appears on screen
+let focusArea = null;
 
 /* favorites + alerts persist in localStorage */
 const favs = new Set(JSON.parse(localStorage.fw_favs || "[]"));
@@ -128,23 +131,38 @@ function buildCityMarkers() {
   cityMarkers.forEach(m => m.remove());
   cityMarkers = [];
   const counts = {};
-  stations.forEach(s => { if (s.area) counts[s.area] = (counts[s.area] || 0) + 1; });
+  stations.forEach(s => { if (s.tarea) counts[s.tarea] = (counts[s.tarea] || 0) + 1; });
   for (const areaKey in prices.areas) {
     const a = prices.areas[areaKey];
     const min = areaAgg(areaKey, fuel);
     if (min == null) continue;
     const el = document.createElement("div");
     el.className = "citychip";
-    el.innerHTML = `<div class="cname">${a.city.replace(" City","")} (${counts[areaKey] || 0})</div>
+    const n = counts[areaKey] || 0;
+    el.innerHTML = `<div class="cname">${a.city.replace(" City","")}${n ? ` (${n})` : ""}</div>
                     <div class="cprice">${min.toFixed(2)}</div>`;
-    el.onclick = () => map.flyTo({ center: [a.lon, a.lat], zoom: 14 });
+    el.onclick = () => {
+      const members = stations.filter(s => s.tarea === areaKey);
+      if (members.length > 1) {
+        focusArea = areaKey;
+        let w = 999, e = -999, so = 999, no = -999;
+        for (const m of members) {
+          w = Math.min(w, m.lon); e = Math.max(e, m.lon);
+          so = Math.min(so, m.lat); no = Math.max(no, m.lat);
+        }
+        map.fitBounds([[w, so], [e, no]], { padding: 70, maxZoom: 15 });
+      } else {
+        focusArea = null;
+        map.flyTo({ center: [a.lon, a.lat], zoom: 14 });
+      }
+    };
     cityMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([a.lon, a.lat]).addTo(map));
   }
 }
 
 function renderStations() {
   const z = map.getZoom();
-  const showStations = z >= CITY_ZOOM_SPLIT;
+  const showStations = z >= CITY_ZOOM_SPLIT || !!focusArea;
   cityMarkers.forEach(m => m.getElement().style.display = showStations ? "none" : "");
   if (!showStations) {
     stationMarkers.forEach(m => m.remove());
@@ -152,9 +170,12 @@ function renderStations() {
     return;
   }
   const b = map.getBounds();
-  const visible = stations.filter(s =>
+  let visible = stations.filter(s =>
     s.lat > b.getSouth() && s.lat < b.getNorth() &&
     s.lon > b.getWest() && s.lon < b.getEast());
+  if (focusArea && z < CITY_ZOOM_SPLIT) {
+    visible = visible.filter(s => s.tarea === focusArea);
+  }
   const vis = new Set();
   // color thresholds from visible min-prices
   const mins = visible.map(s => (priceFor(s, fuel) || {}).range?.[0]).filter(v => v != null).sort((a,b)=>a-b);
@@ -193,7 +214,7 @@ function openSheet(s) {
   document.getElementById("shName").textContent = s.name;
   const areaName = pr && pr.area ? `${pr.area.city}, ${pr.area.province}` : "—";
   document.getElementById("shSub").textContent =
-    `${s.brand === "INDEPENDENT" ? "Independent" : s.brand.charAt(0) + s.brand.slice(1).toLowerCase()} · ${areaName}`;
+    `${s.brand === "INDEPENDENT" ? "Independent" : s.brand.charAt(0) + s.brand.slice(1).toLowerCase()} · ${s.town || areaName}`;
   document.getElementById("shFuel").textContent = FUELS.find(f => f.key === fuel).label;
   const rep = reportFor(s.id, fuel);
   if (rep) {
@@ -211,8 +232,10 @@ function openSheet(s) {
   const srcLabel = { brand: "Brand price band", city: "Area-wide range",
     province: "Province-wide brand range", national: "Nationwide brand range" };
   const week = pr && pr.area ? pr.area.week : "latest";
+  const basisDiffers = pr && pr.area && s.town &&
+    s.town.split(",")[0].trim().toLowerCase() !== pr.area.city.toLowerCase();
   document.getElementById("shNote").textContent =
-    pr ? `${srcLabel[pr.src]} from DOE weekly monitoring (${week}). Tap Report to submit the exact pump price.` : "";
+    pr ? `${srcLabel[pr.src]}${basisDiffers ? ` (nearest DOE area: ${pr.area.city})` : ""} from DOE weekly monitoring (${week}). Tap Report to submit the exact pump price.` : "";
   document.getElementById("rform").classList.remove("open");
   document.getElementById("aform").classList.remove("open");
   // favorite / alert state
@@ -391,7 +414,7 @@ function buildList() {
       el.innerHTML = `
         <div class="logo" style="background:${st.bg}">${st.txt}</div>
         <div><div class="nm">${s.name}</div>
-             <div class="sub">${area ? area.city + ", " + area.province : "—"}</div></div>
+             <div class="sub">${s.town || (area ? area.city + ", " + area.province : "—")}</div></div>
         <div class="pr"><div class="v">${p != null ? fmt(p) : "—"}</div>
              ${rep ? `<div class="tag">${icon("message-circle", 11)} ${rep.count} · ${agoText(rep.ts)}</div>` : ""}</div>`;
       el.onclick = () => {
@@ -404,7 +427,7 @@ function buildList() {
   } else {
     document.getElementById("lTitle").textContent = `${fuelLabel()} · cheapest by area`;
     const counts = {};
-    stations.forEach(s => { if (s.area) counts[s.area] = (counts[s.area] || 0) + 1; });
+    stations.forEach(s => { if (s.tarea) counts[s.tarea] = (counts[s.tarea] || 0) + 1; });
     const list = Object.keys(prices.areas)
       .map(key => ({ key, a: prices.areas[key], p: areaAgg(key, fuel) }))
       .filter(x => x.p != null &&
@@ -544,7 +567,8 @@ Promise.all([
   const researchBtn = document.getElementById("researchBtn");
   let lastMode = map.getZoom() >= CITY_ZOOM_SPLIT;
   map.on("moveend", () => {
-    const mode = map.getZoom() >= CITY_ZOOM_SPLIT;
+    if (map.getZoom() >= CITY_ZOOM_SPLIT) focusArea = null; // normal mode covers it
+    const mode = map.getZoom() >= CITY_ZOOM_SPLIT || !!focusArea;
     if (mode !== lastMode) {           // crossed city/station threshold: refresh now
       lastMode = mode;
       renderStations();
@@ -554,6 +578,7 @@ Promise.all([
     }
   });
   researchBtn.onclick = () => {
+    focusArea = null;
     renderStations();
     researchBtn.classList.remove("show");
   };

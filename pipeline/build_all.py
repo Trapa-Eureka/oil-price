@@ -80,7 +80,12 @@ def deinterleave(garble, strays, candidates):
 
 
 def load_geonames():
-    """Index PH populated places: norm(name) -> [(lat, lon, pop, provname)]."""
+    """Index PH populated places: norm(name) -> [(lat, lon, pop, provname)].
+
+    Also returns the ADM3 list (every municipality/city with its centroid),
+    used to tag each station with its actual home town — separate from the
+    DOE price-reference area, which only covers ~300 reporting locations.
+    """
     admin2 = {}
     with open(DATA / "admin2Codes.txt", encoding="utf-8") as f:
         for line in f:
@@ -89,9 +94,15 @@ def load_geonames():
                 admin2[parts[0]] = parts[1]
     index = {}
     by_province = {}
+    towns = []  # (name, lat, lon, province)
     with open(DATA / "PH.txt", encoding="utf-8") as f:
         for line in f:
             p = line.rstrip("\n").split("\t")
+            if p[6] == "A" and p[7] == "ADM3":
+                prov = re.sub(r"^Province of ", "",
+                              admin2.get(f"PH.{p[10]}.{p[11]}", ""))
+                towns.append((p[1], float(p[4]), float(p[5]), prov))
+                continue
             if p[6] not in ("P", "T"):  # populated places + islands (Boracay etc.)
                 continue
             lat, lon = float(p[4]), float(p[5])
@@ -103,7 +114,7 @@ def load_geonames():
                 if nm:
                     index.setdefault(norm(nm), []).append(entry)
             by_province.setdefault(norm(prov), []).append((p[2], entry))
-    return index, by_province
+    return index, by_province, towns
 
 
 def geocode(city, province, index, by_province, used, strays, prov_norms):
@@ -150,7 +161,7 @@ def haversine_km(a, b):
 
 
 def main():
-    index, by_province = load_geonames()
+    index, by_province, towns = load_geonames()
     areas = {}
     weeks = {}
 
@@ -209,6 +220,8 @@ def main():
         sys.exit(1)
 
     # --- geocode ---
+    town_lookup = {(norm(name), norm(prov)): (lat, lon)
+                   for name, lat, lon, prov in towns}
     strays = {norm(a["city"]) for a in areas.values()} | \
              {norm(a["province"]) for a in areas.values() if a["province"]}
     prov_norms = set(by_province.keys())
@@ -225,6 +238,12 @@ def main():
         a["city"] = resolved.title() if resolved.isupper() else resolved
         if a["province"].isupper():
             a["province"] = a["province"].title()
+        # the gazetteer has many same-named barangays; when an official ADM3
+        # (municipality/city) entry matches name+province, its centroid is
+        # authoritative — fixes chips drifting to a namesake elsewhere
+        t = town_lookup.get((norm(a["city"]), norm(a["province"])))
+        if t:
+            lat, lon = t
         a["lat"], a["lon"] = round(lat, 5), round(lon, 5)
         geocoded[key] = a
     print(f"areas: {len(areas)}  geocoded: {len(geocoded)}  dropped: {len(dropped)}")
@@ -234,8 +253,12 @@ def main():
     # --- stations ---
     stations = json.loads((DATA / "stations_raw.json").read_text())
     centroids = [(a["lat"], a["lon"], key) for key, a in geocoded.items()]
-    assigned = 0
+    # DOE-area lookup by normalized town identity, for the display-side link
+    doe_by_town = {(norm(a["city"]), norm(a["province"])): key
+                   for key, a in geocoded.items()}
+    assigned = town_matched = 0
     for s in stations:
+        # price-reference area: nearest DOE reporting location (unchanged)
         best, dist = None, 1e9
         for lat, lon, key in centroids:
             d = haversine_km((s["lat"], s["lon"]), (lat, lon))
@@ -243,7 +266,21 @@ def main():
                 best, dist = key, d
         s["area"] = best if dist <= MAX_KM else None
         assigned += s["area"] is not None
-    print(f"stations: {len(stations)}  assigned: {assigned}")
+        # home town: nearest municipality/city centroid (any of the 1,646)
+        tbest, tdist = None, 1e9
+        for name, lat, lon, prov in towns:
+            d = haversine_km((s["lat"], s["lon"]), (lat, lon))
+            if d < tdist:
+                tbest, tdist = (name, prov), d
+        if tbest:
+            s["town"] = f"{tbest[0]}, {tbest[1]}" if tbest[1] else tbest[0]
+            s["tarea"] = doe_by_town.get((norm(tbest[0]), norm(tbest[1])))
+            town_matched += s["tarea"] is not None
+        else:
+            s["town"] = None
+            s["tarea"] = None
+    print(f"stations: {len(stations)}  assigned: {assigned}  "
+          f"in-DOE-town: {town_matched}")
 
     WEB.mkdir(parents=True, exist_ok=True)
     payload_prices = json.dumps({"weeks": weeks, "areas": geocoded}, ensure_ascii=False)

@@ -51,7 +51,9 @@ export async function loadAreas() {
     await fs.readFile(path.join(root, "public/data/stations.json"), "utf-8"));
   const counts: Record<string, number> = {};
   for (const s of stations) {
-    if (s.area) counts[s.area] = (counts[s.area] || 0) + 1;
+    // count stations physically located in the area's town (tarea), not the
+    // wider price-reference group — keeps the "N stations" claim honest
+    if (s.tarea) counts[s.tarea] = (counts[s.tarea] || 0) + 1;
   }
   const areas: SeoArea[] = [];
   const bySlug = new Map<string, SeoArea>();

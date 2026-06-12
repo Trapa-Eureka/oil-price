@@ -228,6 +228,23 @@ function openSheet(s) {
 map.on("click", () => { sheet.classList.remove("open"); selectedId = null;
   stationMarkers.forEach(m => m.getElement().classList.remove("selected")); });
 
+/* Mobile keyboards overlay the page instead of resizing it, hiding the
+   bottom sheet (and its price inputs). Lift the open sheet by the keyboard
+   height using the VisualViewport API. */
+if (window.visualViewport) {
+  const vv = window.visualViewport;
+  const liftSheet = () => {
+    const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+    if (kb > 0 && sheet.classList.contains("open")) {
+      sheet.style.transform = `translateY(${-kb}px)`;
+    } else {
+      sheet.style.transform = ""; // let the .open/closed CSS take over
+    }
+  };
+  vv.addEventListener("resize", liftSheet);
+  vv.addEventListener("scroll", liftSheet);
+}
+
 function toast(msg) {
   const t = document.getElementById("toast");
   t.textContent = msg; t.classList.add("show");

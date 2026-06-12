@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { FUELS, areaHistory, fuelBySlug, loadAreas, fmtP } from "@/lib/seo";
+import { FUELS, areaHistory, fuelBySlug, loadAreas, fmtP, rankSlug } from "@/lib/seo";
 
 /* server-rendered 12-week trend (no client JS): lowest price per week */
 function TrendChart({ points }: { points: { week: string; lo: number }[] }) {
@@ -152,6 +152,17 @@ export default async function AreaFuelPage({ params }: { params: Params }) {
           </ul>
         </section>
       )}
+
+      <section>
+        <h2>Nationwide</h2>
+        <ul className="seo-links">
+          <li>
+            <Link href={`/cheapest/${rankSlug(f)}`}>
+              Cheapest {f.label} in the Philippines this week — Top 10 cities
+            </Link>
+          </li>
+        </ul>
+      </section>
 
       {neighbors.length > 0 && (
         <section>

@@ -445,9 +445,23 @@ function effectivePrice(s) {
 
 let listFavMode = false;
 
+const rankSlug = f => f.slug.replace("gasoline-", "").replace("-price", "");
+
 function buildList() {
   const rows = document.getElementById("lRows");
   rows.innerHTML = "";
+  // nationwide ranking entry — always the first row, follows the fuel filter
+  const fDef = FUELS.find(f => f.key === fuel);
+  const rank = document.createElement("a");
+  rank.className = "lrow lrank";
+  rank.href = `/cheapest/${rankSlug(fDef)}`;
+  rank.innerHTML = `
+    <div class="logo" style="background:var(--ink)">TOP</div>
+    <div><div class="nm">Cheapest ${fDef.label.replace("Gasoline · ", "")} nationwide</div>
+         <div class="sub">This week's top 10 cities</div></div>
+    <div class="pr"><div class="tag">→</div></div>`;
+  rank.onclick = () => safeTrack("ranking_click", { fuel });
+  rows.appendChild(rank);
   const b = map.getBounds();
   const stationMode = listFavMode || map.getZoom() >= CITY_ZOOM_SPLIT;
   document.getElementById("lFavToggle").classList.toggle("on", listFavMode);

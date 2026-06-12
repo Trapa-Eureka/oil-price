@@ -283,3 +283,8 @@
   border-radius: 999px; width: 18px; height: 18px; font-size: 10px;
   cursor: pointer; line-height: 1;
 }
+
+/* nationwide ranking row at the top of the list panel */
+.lrow.lrank { text-decoration: none; background: #f9fafb; }
+.lrow.lrank .logo { font-size: 9px; letter-spacing: .5px; }
+.lrow.lrank .tag { font-size: 16px; color: var(--blue); font-weight: 700; }

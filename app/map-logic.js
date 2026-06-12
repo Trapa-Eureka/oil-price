@@ -229,16 +229,18 @@ map.on("click", () => { sheet.classList.remove("open"); selectedId = null;
   stationMarkers.forEach(m => m.getElement().classList.remove("selected")); });
 
 /* Mobile keyboards overlay the page instead of resizing it, hiding the
-   bottom sheet (and its price inputs). Lift the open sheet by the keyboard
-   height using the VisualViewport API. */
+   bottom sheet (and its price inputs). Rather than lifting the sheet (which
+   leaves a see-through gap of map between sheet and keyboard), stretch the
+   sheet's bottom padding by the keyboard height: the white sheet stays
+   anchored to the screen bottom and its content rises above the keyboard. */
 if (window.visualViewport) {
   const vv = window.visualViewport;
   const liftSheet = () => {
     const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
     if (kb > 0 && sheet.classList.contains("open")) {
-      sheet.style.transform = `translateY(${-kb}px)`;
+      sheet.style.paddingBottom = `${kb + 16}px`;
     } else {
-      sheet.style.transform = ""; // let the .open/closed CSS take over
+      sheet.style.paddingBottom = ""; // back to the stylesheet value
     }
   };
   vv.addEventListener("resize", liftSheet);

@@ -382,19 +382,30 @@ function openSheet(s) {
   history.replaceState(null, "", `?station=${encodeURIComponent(s.id)}`);
 }
 map.on("click", (e) => {
-  // Ignore clicks whose original DOM target is inside the sheet — these are
-  // button/input taps that MapLibre synthesises as map clicks on mobile.
-  if (e.originalEvent && sheet.contains(e.originalEvent.target)) return;
+  // Belt-and-suspenders: if the click coordinates land inside the open sheet,
+  // ignore it — this fires when MapLibre synthesises a click from a touchend
+  // that originated on the sheet but somehow wasn't stopped before reaching
+  // MapLibre's document-level touch listener.
+  if (sheet.classList.contains("open")) {
+    const orig = e.originalEvent;
+    const cx = orig?.clientX ?? orig?.changedTouches?.[0]?.clientX;
+    const cy = orig?.clientY ?? orig?.changedTouches?.[0]?.clientY;
+    if (cx != null && cy != null) {
+      const r = sheet.getBoundingClientRect();
+      if (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) return;
+    }
+  }
   sheet.classList.remove("open"); selectedId = null;
   history.replaceState(null, "", location.pathname);
   stationMarkers.forEach(m => m.getElement().classList.remove("selected"));
 });
 
-// Prevent touches on the sheet from bubbling to the map and triggering the
-// map.on("click") close handler — MapLibre synthesises clicks from touchend
-// coordinates and will see the tap as a map click without this guard.
+// MapLibre on mobile synthesises map clicks from touchend events that bubble
+// to the document.  Stop both touchstart AND touchend at the sheet boundary so
+// MapLibre never sees taps that originated inside the sheet.
 sheet.addEventListener("touchstart", ev => ev.stopPropagation(), { passive: true });
-sheet.addEventListener("click", ev => ev.stopPropagation());
+sheet.addEventListener("touchend",   ev => ev.stopPropagation(), { passive: true });
+sheet.addEventListener("click",      ev => ev.stopPropagation());
 
 /* Mobile keyboards overlay the page instead of resizing it, hiding the
    bottom sheet (and its price inputs). Rather than lifting the sheet (which

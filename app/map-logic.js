@@ -438,8 +438,11 @@ document.getElementById("reportBtn").onclick = () => {
     document.getElementById("rprice").focus({ preventScroll: true });
   }
 };
-document.getElementById("rcancel").onclick = () =>
-  document.getElementById("rform").classList.remove("open");
+document.getElementById("rcancel").onclick = () => {
+  document.getElementById("rprice").value = "";
+  reportPhoto = null;
+  document.getElementById("rphotoBtn").classList.remove("sel");
+};
 document.getElementById("rsubmit").onclick = async () => {
   const price = parseFloat(document.getElementById("rprice").value);
   if (!(price >= 30 && price <= 250)) { toast("Enter a price between ₱30 and ₱250"); return; }
@@ -490,8 +493,9 @@ document.getElementById("alertBtn").onclick = () => {
     document.getElementById("aprice").focus({ preventScroll: true });
   }
 };
-document.getElementById("acancel").onclick = () =>
-  document.getElementById("aform").classList.remove("open");
+document.getElementById("acancel").onclick = () => {
+  document.getElementById("aprice").value = "";
+};
 document.getElementById("aremove").onclick = () => {
   const removed = alerts[selectedId];
   delete alerts[selectedId];

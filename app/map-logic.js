@@ -19,20 +19,26 @@ const FUELS = [
   { key: "RON 97", label: "Gasoline · RON 97", slug: "gasoline-ron97-price" },
 ];
 const BRAND_STYLE = {
-  PETRON:      { bg: "#0050a0", txt: "P" },
-  SHELL:       { bg: "#fbce07", txt: "S" },
-  CALTEX:      { bg: "#e21836", txt: "C" },
-  PHOENIX:     { bg: "#f58220", txt: "Px" },
-  TOTAL:       { bg: "#e2001a", txt: "T" },
-  "FLYING V":  { bg: "#1a9e4b", txt: "FV" },
-  UNIOIL:      { bg: "#00a0df", txt: "U" },
-  SEAOIL:      { bg: "#00703c", txt: "SO" },
-  PTT:         { bg: "#00aeef", txt: "PT" },
-  JETTI:       { bg: "#7c3aed", txt: "J" },
-  "MY GAS":    { bg: "#0e7490", txt: "MG" },
+  PETRON:      { bg: "#fff", txt: "P",  logo: "/images/brands/petron.png", logoSize: 22 },
+  SHELL:       { bg: "#fff", txt: "S",  logo: "/images/brands/shell.svg", logoSize: 27, sheetSize: 38 },
+  CALTEX:      { bg: "#fff", txt: "C",  logo: "/images/brands/caltex.png", logoSize: 24 },
+  PHOENIX:     { bg: "#fff", txt: "Px", logo: "/images/brands/phoenix.png" },
+  TOTAL:       { bg: "#fff", txt: "T",  logo: "/images/brands/total.png", logoSize: 24 },
+  "FLYING V":  { bg: "#fff", txt: "FV", logo: "/images/brands/flyingv.jpg", logoSize: 27 },
+  UNIOIL:      { bg: "#fff", txt: "U",  logo: "/images/brands/unioil.webp", logoSize: 24 },
+  SEAOIL:      { bg: "#fff", txt: "SO", logo: "/images/brands/seaoil.jpg", logoSize: 25 },
+  PTT:         { bg: "#fff", txt: "PT", logo: "/images/brands/ptt.jpeg", logoSize: 25 },
+  JETTI:       { bg: "#fff", txt: "J",  logo: "/images/brands/jetti.png", logoSize: 24 },
+  "MY GAS":    { bg: "#0e7490", txt: "MG", logo: "/images/brands/mygas.jpg", logoSize: 24 },
   INDEPENDENT: { bg: "#6b7280", txt: "IN" },
 };
 const brandStyle = b => BRAND_STYLE[b] || BRAND_STYLE.INDEPENDENT;
+const logoHtml = (st, size) => {
+  const s = size !== undefined ? size : (st.logoSize ?? 26);
+  return st.logo
+    ? `<img src="${st.logo}" width="${s}" height="${s}" style="object-fit:contain;display:block">`
+    : st.txt;
+};
 // escape外部-sourced strings before any innerHTML use (OSM names, geocoder
 // results) — blocks stored XSS via a maliciously named map feature
 const esc = s => String(s ?? "").replace(/[&<>"']/g,
@@ -306,7 +312,7 @@ function renderStations() {
     const shown = rep ? rep.price : (pr ? pr.range[0] : null);
     const cls = pr && !rep ? (pr.range[0] <= lo ? "cheap" : pr.range[0] >= hi ? "pricey" : "") : "";
     el.innerHTML = `${rep ? `<div class="rbadge">${icon("message-circle", 9)} ${rep.count}</div>` : ""}
-                    <div class="logo" style="background:${st.bg}">${st.txt}</div>
+                    <div class="logo" style="background:${st.bg}">${logoHtml(st)}</div>
                     <div class="p ${cls}">${shown != null ? shown.toFixed(2) : "—"}</div>`;
     el.onclick = ev => { ev.stopPropagation(); openSheet(s); };
     stationMarkers.set(s.id, new maplibregl.Marker({ element: el }).setLngLat([s.lon, s.lat]).addTo(map));
@@ -325,7 +331,7 @@ function openSheet(s) {
   const pr = priceFor(s, fuel);
   const st = brandStyle(s.brand);
   const lg = document.getElementById("shLogo");
-  lg.style.background = st.bg; lg.textContent = st.txt;
+  lg.style.background = st.bg; lg.innerHTML = logoHtml(st, st.sheetSize ?? 36);
   document.getElementById("shName").textContent = s.name;
   const areaName = pr && pr.area ? `${pr.area.city}, ${pr.area.province}` : "—";
   document.getElementById("shSub").textContent =
@@ -739,7 +745,7 @@ function buildList() {
       const el = document.createElement("div");
       el.className = "lrow";
       el.innerHTML = `
-        <div class="logo" style="background:${st.bg}">${st.txt}</div>
+        <div class="logo" style="background:${st.bg}">${logoHtml(st)}</div>
         <div><div class="nm">${esc(s.name)}</div>
              <div class="sub">${esc(s.town || (area ? area.city + ", " + area.province : "—"))}</div></div>
         <div class="pr"><div class="v">${p != null ? fmt(p) : "—"}</div>
@@ -1408,7 +1414,7 @@ async function runRouteTo(to, label) {
           const st = brandStyle(s.brand);
           const area = pr.area ? pr.area.city : (s.town || "");
           return `<div class="rp-ritem" data-id="${esc(s.id)}">` +
-            `<div class="rp-rbrand" style="background:${st.bg}">${st.txt}</div>` +
+            `<div class="rp-rbrand" style="background:${st.bg}">${logoHtml(st, 16)}</div>` +
             `<div class="rp-rinfo">` +
               `<div class="rp-rname">${esc(s.name)}</div>` +
               `<div class="rp-rsub">${esc(area)}</div>` +

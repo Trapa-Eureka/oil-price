@@ -198,14 +198,35 @@ function nationalDelta(fuelKey) {
 
 function showAdjustmentBanner() {
   const el = document.getElementById("advBanner");
+  const weekLabel = prices.weeks["Metro Manila"] || "";
+
+  // upcoming adjustment notice (higher priority — show above current-week delta)
+  if (upcomingAdj) {
+    const key = `adj_${upcomingAdj.expires}`;
+    if (localStorage.fw_adv_dismissed !== key) {
+      const parts = upcomingAdj.items.map(
+        ({ fuel: f, delta: dv }) => `${f} ${deltaText(dv)}`);
+      el.className = "advbanner upcoming";
+      el.innerHTML = `<b>Price adjustment effective tomorrow:</b> ${parts.join(" · ")}
+        <span class="adjsrc">${upcomingAdj.source || "DOE advisory"}</span>
+        <button id="advClose" aria-label="dismiss">✕</button>`;
+      el.style.display = "";
+      document.getElementById("advClose").onclick = () => {
+        localStorage.fw_adv_dismissed = key;
+        el.style.display = "none";
+      };
+      return;
+    }
+  }
+
+  // current-week vs last-week delta
   const d = nationalDelta("DIESEL"), g = nationalDelta("RON 95");
   if (d == null && g == null) return;
-  const dismissedFor = localStorage.fw_adv_dismissed;
-  const weekLabel = prices.weeks["Metro Manila"] || "";
-  if (dismissedFor === weekLabel) return;
+  if (localStorage.fw_adv_dismissed === weekLabel) return;
   const parts = [];
   if (d != null) parts.push(`Diesel ${deltaText(d)}`);
   if (g != null) parts.push(`Gasoline ${deltaText(g)}`);
+  el.className = "advbanner";
   el.innerHTML = `This week's adjustment: <b>${parts.join(" · ")}</b> vs last week
     <button id="advClose" aria-label="dismiss">✕</button>`;
   el.style.display = "";
@@ -362,6 +383,42 @@ function openSheet(s) {
     s.town.split(",")[0].trim().toLowerCase() !== pr.area.city.toLowerCase();
   document.getElementById("shNote").textContent =
     pr ? `${srcLabel[pr.src]}${basisDiffers ? ` (nearest DOE area: ${pr.area.city})` : ""} from DOE weekly monitoring (${week}). Tap Report to submit the exact pump price.` : "";
+
+  // price trend sparkline
+  const sparkEl = document.getElementById("shSparkline");
+  const histSlot = priceHistory?.areas?.[s.area]?.[fuel];
+  if (sparkEl && histSlot && histSlot.length >= 2) {
+    const vals = histSlot.map(v => v ? (v[0] + v[1]) / 2 : null).filter(v => v !== null);
+    if (vals.length >= 2) {
+      const weeks = priceHistory.weeks.slice(-vals.length);
+      const lo = Math.min(...vals), hi = Math.max(...vals);
+      const range = hi - lo || 1;
+      const W = 200, H = 44, pad = 4;
+      const pts = vals.map((v, i) => {
+        const x = pad + (i / (vals.length - 1)) * (W - pad * 2);
+        const y = H - pad - ((v - lo) / range) * (H - pad * 2);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(" ");
+      const lastV = vals[vals.length - 1];
+      const firstV = vals[0];
+      const trend = lastV - firstV;
+      const color = trend < -0.05 ? "#16a34a" : trend > 0.05 ? "#dc2626" : "#6b7280";
+      sparkEl.innerHTML = `
+        <svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="display:block">
+          <polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>
+          <circle cx="${(pad + (vals.length - 1) / (vals.length - 1) * (W - pad * 2)).toFixed(1)}"
+                  cy="${(H - pad - ((lastV - lo) / range) * (H - pad * 2)).toFixed(1)}"
+                  r="3" fill="${color}"/>
+        </svg>
+        <div class="sparkinfo">
+          <span>${weeks[0]?.replace(/\d{4}/, "").trim() || ""}</span>
+          <span style="color:${color};font-weight:600">${trend >= 0 ? "▲" : "▼"}₱${Math.abs(trend).toFixed(2)} / ${vals.length}wk</span>
+          <span>${weeks[weeks.length - 1]?.replace(/\d{4}/, "").trim() || ""}</span>
+        </div>`;
+      sparkEl.style.display = "";
+    } else { sparkEl.style.display = "none"; }
+  } else if (sparkEl) { sparkEl.style.display = "none"; }
+
   closeAllForms();
   // favorite / alert state
   document.getElementById("favIc").innerHTML =
@@ -835,15 +892,40 @@ function autoLocate() {
 
 /* ---------- boot ---------- */
 let pricesPrev = null;
-let brandPrices = {}; // { region: { brand: { fuel: price } } }
+let priceHistory = null; // { weeks: [...], areas: { key: { DIESEL: [[lo,hi],...] } } }
+let brandPrices = {};
+let upcomingAdj = null; // { expires, items: [{fuel,delta}], source }
+
+function _derivePrevFromHistory(hist) {
+  if (!hist?.weeks || hist.weeks.length < 2) return null;
+  const areas = {};
+  for (const [key, slot] of Object.entries(hist.areas || {})) {
+    const products = {};
+    for (const [fk, arr] of Object.entries(slot)) {
+      const prev = arr[arr.length - 2];
+      if (prev) products[fk] = { overall: prev };
+    }
+    if (Object.keys(products).length) areas[key] = { products };
+  }
+  return Object.keys(areas).length ? { areas } : null;
+}
+
 Promise.all([
   fetch("data/prices.json").then(r => r.json()),
   fetch("data/stations.json").then(r => r.json()),
   fetch("data/prices-prev.json").then(r => r.ok ? r.json() : null).catch(() => null),
   fetch("data/brand_prices.json").then(r => r.ok ? r.json() : {}).catch(() => {}),
+  fetch("data/history.json").then(r => r.ok ? r.json() : null).catch(() => null),
+  fetch("data/adjustment.json").then(r => r.ok ? r.json() : null).catch(() => null),
   loadReports(),
-]).then(([p, s, prev, bp]) => {
-  prices = p; stations = s; pricesPrev = prev; brandPrices = bp || {};
+]).then(([p, s, prev, bp, hist, adj]) => {
+  prices = p; stations = s; brandPrices = bp || {};
+  priceHistory = hist;
+  upcomingAdj = adj && adj.expires && new Date(adj.expires) > new Date() ? adj : null;
+  // use prices-prev.json if populated; fall back to history.json second-to-last week
+  pricesPrev = (prev?.areas && Object.keys(prev.areas).length > 0)
+    ? prev
+    : _derivePrevFromHistory(hist);
   // (brand, town) -> station count: a unique pair lets us pass the waypoint
   // to Google Maps BY NAME (label shows the station) with no mismatch risk
   brandTownCount.clear();

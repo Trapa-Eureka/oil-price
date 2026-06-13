@@ -114,6 +114,7 @@ export default function MapApp() {
           <button className="cancel" id="aremove" style={{ display: "none" }}>Remove</button>
           <button className="cancel" id="acancel"><X size={14} className="lic" /></button>
         </div>
+        <div className="sparkline" id="shSparkline" style={{ display: "none" }}></div>
         <div className="note" id="shNote"></div>
       </div>
     </>

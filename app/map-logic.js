@@ -1037,7 +1037,7 @@ async function applyAISearch(q) {
   if (filtersChanged) buildFilters();
 
   if (location) {
-    const geo = await geocodeDest(location);
+    const geo = await geocodeDest(location, { noBias: true });
     if (geo) {
       map.flyTo({ center: geo, zoom: 13 });
       map.once("moveend", renderStations);
@@ -1305,13 +1305,16 @@ function stationKmAlong(s, coords, cumKm, step) {
 }
 
 /* destination geocoding: Photon (great at POI/building names, supports
-   location bias) first, Nominatim as fallback — both free, no keys */
-async function geocodeDest(q) {
+   location bias) first, Nominatim as fallback — both free, no keys.
+   noBias=true skips location bias — use for AI-parsed city names so
+   "Cebu" isn't resolved to "Cebu Avenue, Manila" when map is on Manila */
+async function geocodeDest(q, { noBias = false } = {}) {
   const c = map.getCenter();
   try {
+    const biasParam = noBias ? "" : `&lat=${c.lat}&lon=${c.lng}`;
     const ph = await (await fetch(
       `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5` +
-      `&lat=${c.lat}&lon=${c.lng}&lang=en`)).json();
+      `${biasParam}&lang=en`)).json();
     const hit = (ph.features || []).find(f =>
       (f.properties?.countrycode || "").toUpperCase() === "PH");
     if (hit) return hit.geometry.coordinates; // [lng, lat]

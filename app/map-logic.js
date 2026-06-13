@@ -1166,6 +1166,8 @@ function clearRoute() {
   routeDest = null;
   routeFrom = null;
   document.getElementById("routeNav").style.display = "none";
+  const rr = document.getElementById("routeResults");
+  if (rr) { rr.style.display = "none"; rr.innerHTML = ""; }
   if (map.getLayer("routeLine")) map.removeLayer("routeLine");
   if (map.getSource("route")) map.removeSource("route");
   renderStations();
@@ -1271,6 +1273,51 @@ async function runRouteTo(to, label) {
     map.fitBounds([[w, so], [e, no]], { padding: 60 });
     map.once("moveend", renderStations);
     renderStations();
+
+    /* cheapest stations along route */
+    const rr = document.getElementById("routeResults");
+    if (rr) {
+      const priced = [...ids]
+        .map(id => stations.find(s => s.id === id))
+        .filter(Boolean)
+        .map(s => ({ s, pr: priceFor(s, fuel) }))
+        .filter(x => x.pr?.range?.[0] != null)
+        .sort((a, b) => a.pr.range[0] - b.pr.range[0])
+        .slice(0, 5);
+      if (priced.length) {
+        const delta = id => {
+          const s = stations.find(st => st.id === id);
+          if (!s) return "";
+          const d = areaDelta(s.area, fuel);
+          if (d == null || Math.abs(d) < 0.005) return "";
+          return `<span class="rp-delta" style="color:${d < 0 ? "var(--green)" : "var(--red)"}">${d < 0 ? "▼" : "▲"}₱${Math.abs(d).toFixed(2)}</span>`;
+        };
+        rr.innerHTML =
+          `<div class="rp-rhdr">Cheapest along route · ${esc(fuelLabel())}</div>` +
+          priced.map(({ s, pr }) => {
+            const st = brandStyle(s.brand);
+            const area = pr.area ? pr.area.city : (s.town || "");
+            return `<div class="rp-ritem" data-id="${esc(s.id)}">` +
+              `<div class="rp-rbrand" style="background:${st.bg}">${st.txt}</div>` +
+              `<div class="rp-rinfo">` +
+                `<div class="rp-rname">${esc(s.name)}</div>` +
+                `<div class="rp-rsub">${esc(area)}</div>` +
+              `</div>` +
+              `<div class="rp-rprice">${fmt(pr.range[0])}${delta(s.id)}</div>` +
+            `</div>`;
+          }).join("") ;
+        rr.style.display = "";
+        rr.querySelectorAll(".rp-ritem").forEach(el => {
+          el.addEventListener("click", () => {
+            const st = stations.find(s => s.id === el.dataset.id);
+            if (st) openSheet(st);
+          });
+        });
+      } else {
+        rr.style.display = "none";
+      }
+    }
+
     toast(`${ids.size} stations along the route`);
   } catch (e) {
     toast("Routing failed — try again");

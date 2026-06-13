@@ -50,12 +50,15 @@ export default function MapApp() {
       </div>
 
       <div className="routepanel" id="routePanel" style={{ display: "none" }}>
-        <input id="routeTo" type="text" placeholder="Destination (e.g. Iloilo Airport)" autoComplete="off" />
-        <button className="cancel" id="routePick" title="Pick destination on the map"><MapPin size={16} className="lic" /></button>
-        <button className="submit" id="routeGo">Go</button>
-        <a className="submit navbtn" id="routeNav" target="_blank" rel="noopener"
-           style={{ display: "none" }}><Navigation size={14} className="lic" /> Navigate</a>
-        <button className="cancel" id="routeClose"><X size={14} className="lic" /></button>
+        <div className="rp-row">
+          <input id="routeTo" type="text" placeholder="Destination (e.g. Iloilo Airport)" autoComplete="off" />
+          <button className="cancel" id="routePick" title="Pick destination on the map"><MapPin size={16} className="lic" /></button>
+          <button className="submit" id="routeGo">Go</button>
+          <a className="submit navbtn" id="routeNav" target="_blank" rel="noopener"
+             style={{ display: "none" }}><Navigation size={14} className="lic" /> Navigate</a>
+          <button className="cancel" id="routeClose"><X size={14} className="lic" /></button>
+        </div>
+        <div id="routeResults" style={{ display: "none" }}></div>
       </div>
 
       <div className="listpanel" id="listPanel">

@@ -319,6 +319,9 @@
   position: absolute; top: 110px; left: 12px; right: 12px; z-index: 22;
   background: #fff; border-radius: 14px; padding: 10px 12px;
   box-shadow: 0 2px 10px rgba(0,0,0,.15);
+  display: flex; flex-direction: column; gap: 0;
+}
+.routepanel .rp-row {
   display: flex; gap: 8px; align-items: center;
 }
 .routepanel input {
@@ -335,6 +338,24 @@
   background: #f3f4f6; color: var(--ink); cursor: pointer;
   display: inline-flex; align-items: center;
 }
+/* cheapest stations along route */
+#routeResults { margin-top: 8px; border-top: 1px solid #f3f4f6; padding-top: 6px; }
+.rp-rhdr { font-size: 11px; font-weight: 700; color: var(--sub); text-transform: uppercase;
+  letter-spacing: .5px; padding: 2px 4px 6px; }
+.rp-ritem { display: flex; align-items: center; gap: 10px; padding: 7px 4px;
+  border-radius: 8px; cursor: pointer; }
+.rp-ritem:hover { background: #f9fafb; }
+.rp-ritem + .rp-ritem { border-top: 1px solid #f3f4f6; }
+.rp-rbrand { width: 30px; height: 30px; border-radius: 8px; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  color: #fff; font-size: 10px; font-weight: 800; }
+.rp-rinfo { flex: 1; min-width: 0; }
+.rp-rname { font-size: 13px; font-weight: 600; color: var(--ink); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; }
+.rp-rsub { font-size: 11px; color: var(--sub); white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }
+.rp-rprice { font-size: 15px; font-weight: 800; color: var(--ink); white-space: nowrap; }
+.rp-rprice .rp-delta { font-size: 11px; font-weight: 600; margin-left: 3px; }
 
 /* brand filter popover (positioned under its chip via JS) */
 .brandpop {

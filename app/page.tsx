@@ -1,124 +1,94 @@
-"use client";
+import { Metadata } from "next";
+import { promises as fs } from "fs";
+import path from "path";
+import MapApp from "./_components/MapApp";
 
-import { useEffect } from "react";
-import maplibregl from "maplibre-gl";
-import "maplibre-gl/dist/maplibre-gl.css";
-import {
-  Bell,
-  Calculator,
-  Camera,
-  MapPin,
-  Heart,
-  List,
-  MessageCircle,
-  Navigation,
-  RotateCw,
-  Route,
-  Search,
-  X,
-} from "lucide-react";
-import { initApp } from "./map-logic";
+const ROOT = process.cwd();
+const FUEL_LABELS: Record<string, string> = {
+  DIESEL: "Diesel",
+  "RON 91": "Gasoline RON 91",
+  "RON 95": "Gasoline RON 95",
+  "RON 97": "Gasoline RON 97",
+};
+const DEFAULT_FUEL = "DIESEL";
+
+async function stationMeta(stationId: string, fuelKey: string) {
+  try {
+    const [stationsRaw, pricesRaw] = await Promise.all([
+      fs.readFile(path.join(ROOT, "public", "data", "stations.json"), "utf-8"),
+      fs.readFile(path.join(ROOT, "public", "data", "prices.json"), "utf-8"),
+    ]);
+    const stations: any[] = JSON.parse(stationsRaw);
+    const prices = JSON.parse(pricesRaw);
+
+    const station = stations.find((s) => s.id === stationId);
+    if (!station?.area) return null;
+
+    const area = prices.areas?.[station.area];
+    if (!area) return null;
+
+    const product = area.products?.[fuelKey];
+    const overall = product?.overall;
+    if (!overall) return null;
+
+    return {
+      stationName: station.name as string,
+      city: area.city as string,
+      province: area.province as string,
+      week: area.week as string,
+      fuel: FUEL_LABELS[fuelKey] ?? fuelKey,
+      lo: (overall[0] as number).toFixed(2),
+      hi: (overall[1] as number).toFixed(2),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<{ station?: string; fuel?: string }>;
+}): Promise<Metadata> {
+  const sp = await searchParams;
+  const stationId = sp.station ?? "";
+  const fuelKey = sp.fuel && FUEL_LABELS[sp.fuel] ? sp.fuel : DEFAULT_FUEL;
+
+  const base: Metadata = {
+    title: "PH Fuel Watch — Philippines Fuel Price Map",
+    description:
+      "Live diesel & gasoline prices across the Philippines. DOE weekly data · 12,000+ stations.",
+  };
+
+  if (!stationId) return base;
+
+  const meta = await stationMeta(stationId, fuelKey);
+  if (!meta) return base;
+
+  const title = `${meta.fuel} near ${meta.stationName} — ${meta.city}, ${meta.province}`;
+  const description = `${meta.fuel} in ${meta.city} costs ₱${meta.lo}–₱${meta.hi}/L this week (${meta.week}). View on PH Fuel Watch.`;
+  const og =
+    "/api/og?" +
+    new URLSearchParams({
+      fuel: meta.fuel,
+      place: `${meta.city}, ${meta.province}`,
+      lo: meta.lo,
+      hi: meta.hi,
+      week: meta.week,
+    }).toString();
+
+  return {
+    title,
+    description,
+    openGraph: {
+      title,
+      description,
+      images: [{ url: og, width: 1200, height: 630, alt: title }],
+    },
+    twitter: { card: "summary_large_image", title, description, images: [og] },
+  };
+}
 
 export default function Home() {
-  useEffect(() => {
-    initApp(maplibregl);
-    // no cleanup: initApp guards against re-entry (window.__fwInit); the map
-    // owns the page for the app's whole lifetime, matching the legacy build
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
-    }
-  }, []);
-
-  return (
-    <>
-      <div id="map"></div>
-
-      <div className="topbar">
-        <div className="searchbox">
-          <Search size={16} className="lic" />
-          <input id="searchInput" type="text" placeholder="Search city or area (e.g. Cebu, Makati)" autoComplete="off" />
-          <div className="results" id="searchResults"></div>
-        </div>
-        <div className="filters" id="fuelFilters"></div>
-        <div className="brandpop" id="brandPop"></div>
-        <div className="weekbadge" id="weekBadge">DOE week —</div>
-        <div className="advbanner" id="advBanner" style={{ display: "none" }}></div>
-      </div>
-
-      <button className="research" id="researchBtn"><RotateCw size={14} className="lic" /> Search this area</button>
-      <div className="bottombar">
-        <button className="listbtn" id="routeBtn"><Route size={16} className="lic" /> Route</button>
-        <button className="listbtn" id="listBtn"><List size={16} className="lic" /> List view</button>
-      </div>
-
-      <div className="routepanel" id="routePanel" style={{ display: "none" }}>
-        <input id="routeTo" type="text" placeholder="Destination (e.g. Iloilo Airport)" autoComplete="off" />
-        <button className="cancel" id="routePick" title="Pick destination on the map"><MapPin size={16} className="lic" /></button>
-        <button className="submit" id="routeGo">Go</button>
-        <a className="submit navbtn" id="routeNav" target="_blank" rel="noopener"
-           style={{ display: "none" }}><Navigation size={14} className="lic" /> Navigate</a>
-        <button className="cancel" id="routeClose"><X size={14} className="lic" /></button>
-      </div>
-
-      <div className="listpanel" id="listPanel">
-        <div className="lhead">
-          <span className="ttl" id="lTitle">Stations in view</span>
-          <span className="cnt" id="lCount"></span>
-          <button className="close" id="lFavToggle" style={{ width: "auto", padding: "0 12px" }}>
-            <Heart size={13} className="lic" /> Favorites
-          </button>
-          <button className="close" id="lClose"><X size={14} className="lic" /></button>
-        </div>
-        <div className="rows" id="lRows"></div>
-      </div>
-      <div className="toast" id="toast"></div>
-
-      <div className="sheet" id="sheet">
-        <div className="row1">
-          <div style={{ display: "flex", gap: 12, alignItems: "center", minWidth: 0 }}>
-            <div className="logo" id="shLogo">P</div>
-            <div style={{ minWidth: 0 }}>
-              <div className="nm" id="shName">—</div>
-              <div className="sub" id="shSub">—</div>
-              <a className="pagelink" id="shPage" style={{ display: "none" }}></a>
-            </div>
-          </div>
-          <div className="bigprice">
-            <div className="lbl" id="shFuel">Diesel</div>
-            <div className="val" id="shPrice">—</div>
-            <div className="rng" id="shRange"></div>
-            <div className="repline" id="shReported"></div>
-          </div>
-        </div>
-        <div className="actions">
-          <button className="act" id="favBtn"><span className="ic" id="favIc"><Heart size={21} /></span><span id="favLbl">Save</span></button>
-          <button className="act" id="alertBtn"><span className="ic"><Bell size={21} /></span><span id="alertLbl">Alert</span></button>
-          <button className="act" id="reportBtn"><span className="ic"><MessageCircle size={21} /></span>Report</button>
-          <button className="act" id="costBtn"><span className="ic"><Calculator size={21} /></span>Cost</button>
-          <a className="go" id="goBtn" target="_blank" rel="noopener"><Navigation size={16} className="lic" /> <span id="goLbl">Go</span></a>
-        </div>
-        <div className="rform" id="rform">
-          <input id="rprice" type="number" step="0.01" min="30" max="250" placeholder="Pump price (₱/L)" />
-          <button className="cancel" id="rphotoBtn" title="Attach a photo of the price board"><Camera size={16} className="lic" /></button>
-          <input id="rphoto" type="file" accept="image/*" capture="environment" style={{ display: "none" }} />
-          <button className="submit" id="rsubmit">Submit</button>
-          <button className="cancel" id="rcancel"><X size={14} className="lic" /></button>
-        </div>
-        <div className="rform cform" id="cform">
-          <input id="cEff" type="number" step="0.1" min="1" max="60" placeholder="km/L" />
-          <input id="cDist" type="number" step="1" min="1" max="3000" placeholder="km" />
-          <div className="cresult" id="cResult">—</div>
-          <button className="cancel" id="cClose"><X size={14} className="lic" /></button>
-        </div>
-        <div className="rform" id="aform">
-          <input id="aprice" type="number" step="0.01" min="30" max="250" placeholder="Notify at or below (₱/L)" />
-          <button className="submit" id="asubmit">Set</button>
-          <button className="cancel" id="aremove" style={{ display: "none" }}>Remove</button>
-          <button className="cancel" id="acancel"><X size={14} className="lic" /></button>
-        </div>
-        <div className="note" id="shNote"></div>
-      </div>
-
-    </>
-  );
+  return <MapApp />;
 }

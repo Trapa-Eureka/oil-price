@@ -403,6 +403,8 @@ function openSheet(s) {
       const firstV = vals[0];
       const trend = lastV - firstV;
       const color = trend < -0.05 ? "#16a34a" : trend > 0.05 ? "#dc2626" : "#6b7280";
+      const insightKey = `${s.area}:${fuel.toLowerCase()}`;
+      const insightText = insights[insightKey] || "";
       sparkEl.innerHTML = `
         <svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="display:block">
           <polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>
@@ -414,7 +416,8 @@ function openSheet(s) {
           <span>${weeks[0]?.replace(/\d{4}/, "").trim() || ""}</span>
           <span style="color:${color};font-weight:600">${trend >= 0 ? "▲" : "▼"}₱${Math.abs(trend).toFixed(2)} / ${vals.length}wk</span>
           <span>${weeks[weeks.length - 1]?.replace(/\d{4}/, "").trim() || ""}</span>
-        </div>`;
+        </div>
+        ${insightText ? `<div class="sparkinsight">${esc(insightText)}</div>` : ""}`;
       sparkEl.style.display = "";
     } else { sparkEl.style.display = "none"; }
   } else if (sparkEl) { sparkEl.style.display = "none"; }
@@ -895,6 +898,7 @@ let pricesPrev = null;
 let priceHistory = null; // { weeks: [...], areas: { key: { DIESEL: [[lo,hi],...] } } }
 let brandPrices = {};
 let upcomingAdj = null; // { expires, items: [{fuel,delta}], source }
+let insights = {};     // { "area-key:fuel-key": "one sentence text" }
 
 function _derivePrevFromHistory(hist) {
   if (!hist?.weeks || hist.weeks.length < 2) return null;
@@ -917,10 +921,12 @@ Promise.all([
   fetch("data/brand_prices.json").then(r => r.ok ? r.json() : {}).catch(() => {}),
   fetch("data/history.json").then(r => r.ok ? r.json() : null).catch(() => null),
   fetch("data/adjustment.json").then(r => r.ok ? r.json() : null).catch(() => null),
+  fetch("data/insights.json").then(r => r.ok ? r.json() : {}).catch(() => {}),
   loadReports(),
-]).then(([p, s, prev, bp, hist, adj]) => {
+]).then(([p, s, prev, bp, hist, adj, ins]) => {
   prices = p; stations = s; brandPrices = bp || {};
   priceHistory = hist;
+  insights = ins || {};
   upcomingAdj = adj && adj.expires && new Date(adj.expires) > new Date() ? adj : null;
   // use prices-prev.json if populated; fall back to history.json second-to-last week
   pricesPrev = (prev?.areas && Object.keys(prev.areas).length > 0)
@@ -1048,7 +1054,23 @@ document.getElementById("rphoto").onchange = async (e) => {
     canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
     reportPhoto = canvas.toDataURL("image/jpeg", 0.7);
     document.getElementById("rphotoBtn").classList.add("sel");
-    toast("Photo attached");
+    toast("Reading price from photo…");
+    try {
+      const res = await fetch("/api/ai/ocr", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image: reportPhoto }),
+      });
+      const { price } = await res.json();
+      if (price) {
+        document.getElementById("rprice").value = price.toFixed(2);
+        toast(`Price detected: ₱${price.toFixed(2)} — confirm or edit below`);
+      } else {
+        toast("Photo attached — enter price manually");
+      }
+    } catch {
+      toast("Photo attached — enter price manually");
+    }
   } catch (err) {
     reportPhoto = null;
     toast("Could not read that image");

@@ -301,6 +301,10 @@
   display: flex; justify-content: space-between;
   font-size: 10px; color: var(--sub); margin-top: 2px;
 }
+.sparkline .sparkinsight {
+  font-size: 11px; color: var(--sub); margin-top: 5px;
+  font-style: italic; line-height: 1.4;
+}
 
 /* nationwide ranking row at the top of the list panel */
 .lrow.lrank { text-decoration: none; background: #f9fafb; }

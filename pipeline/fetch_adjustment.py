@@ -2,9 +2,7 @@
 """Fetch DOE price adjustment advisory and write public/data/adjustment.json.
 
 DOE releases adjustment notices (usually Sunday evening) before the Monday
-effective date. This script tries to parse the DOE news feed; if it fails,
-the file is left unchanged so the previous advisory stays visible until it
-expires.
+effective date. This script tries Claude AI first, then a heuristic fallback.
 
 Output format:
   {
@@ -18,12 +16,13 @@ Output format:
   }
 
 Usage:
-  python pipeline/fetch_adjustment.py                    # auto-fetch
+  python pipeline/fetch_adjustment.py                    # auto-fetch (AI + fallback)
   python pipeline/fetch_adjustment.py --manual           # interactive prompt
   python pipeline/fetch_adjustment.py --clear            # remove advisory
 """
 
 import json
+import os
 import re
 import sys
 from datetime import date, timedelta
@@ -33,15 +32,102 @@ ROOT = Path(__file__).parent.parent
 OUT = ROOT / "public" / "data" / "adjustment.json"
 
 
+def _load_env_local():
+    """Load .env.local into os.environ (skips already-set keys)."""
+    env_file = ROOT / ".env.local"
+    if not env_file.exists():
+        return
+    for line in env_file.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        k = k.strip()
+        v = v.strip().strip('"').strip("'")
+        if k not in os.environ:
+            os.environ[k] = v
+
+
 def next_monday() -> str:
     today = date.today()
     days_ahead = (7 - today.weekday()) % 7 or 7
     return (today + timedelta(days=days_ahead)).isoformat()
 
 
+def _strip_html(html: str) -> str:
+    text = re.sub(r"<style[^>]*>.*?</style>", " ", html, flags=re.DOTALL | re.IGNORECASE)
+    text = re.sub(r"<script[^>]*>.*?</script>", " ", text, flags=re.DOTALL | re.IGNORECASE)
+    text = re.sub(r"<[^>]+>", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def fetch_doe_ai() -> "dict | None":
+    """Use Claude to extract price adjustment from DOE pages."""
+    try:
+        import requests
+        import anthropic
+
+        headers = {"User-Agent": "FuelWatchPH/1.0 (+https://phfuelwatch.com)"}
+        urls = [
+            "https://www.doe.gov.ph/price-oil-monitoring",
+            "https://www.doe.gov.ph/news-and-updates",
+        ]
+
+        chunks = []
+        for url in urls:
+            try:
+                r = requests.get(url, headers=headers, timeout=15)
+                if not r.ok:
+                    continue
+                text = _strip_html(r.text)
+                if any(kw in text.lower() for kw in ["adjustment", "effective", "diesel", "gasoline"]):
+                    chunks.append(f"[{url}]\n{text[:4000]}")
+                    print(f"  fetched {url} ({len(text)} chars)")
+            except Exception as e:
+                print(f"  could not fetch {url}: {e}", file=sys.stderr)
+
+        if not chunks:
+            print("  no relevant content found on DOE pages")
+            return None
+
+        client = anthropic.Anthropic()
+        response = client.messages.create(
+            model="claude-haiku-4-5-20251001",
+            max_tokens=512,
+            system=(
+                "You extract DOE Philippines upcoming fuel price adjustment data. "
+                "Return ONLY valid JSON: "
+                '{"expires":"YYYY-MM-DD","items":[{"fuel":"Diesel","delta":-0.80}],"source":"DOE Advisory No. 2026-XX"} '
+                "expires = next Monday effective date (ISO). "
+                "delta = negative for decrease, positive for increase. "
+                "Return {} if no upcoming adjustment found."
+            ),
+            messages=[{"role": "user", "content": "\n\n".join(chunks)}],
+        )
+
+        raw = response.content[0].text.strip()
+        m = re.search(r"\{.*\}", raw, re.DOTALL)
+        if not m:
+            return None
+        data = json.loads(m.group())
+        if data.get("items"):
+            print(f"  AI extracted {len(data['items'])} item(s)")
+            return data
+        print("  AI found no upcoming adjustment data")
+    except ImportError:
+        print("  anthropic package not installed — run: pip install anthropic", file=sys.stderr)
+    except json.JSONDecodeError as e:
+        print(f"  AI response parse error: {e}", file=sys.stderr)
+    except Exception as e:
+        print(f"  AI fetch failed: {e}", file=sys.stderr)
+    return None
+
+
 def _parse_delta(text: str) -> "float | None":
-    m = re.search(r"(increase|decrease|rollback|roll back|down|up)\s+(?:by\s+)?(?:php\s*|₱\s*)?(\d+\.\d+)",
-                  text, re.IGNORECASE)
+    m = re.search(
+        r"(increase|decrease|rollback|roll back|down|up)\s+(?:by\s+)?(?:php\s*|₱\s*)?(\d+\.\d+)",
+        text, re.IGNORECASE,
+    )
     if not m:
         return None
     delta = float(m.group(2))
@@ -49,12 +135,11 @@ def _parse_delta(text: str) -> "float | None":
     return -delta if direction in ("decrease", "rollback", "roll back", "down") else delta
 
 
-def fetch_doe() -> "dict | None":
-    """Try to fetch the latest DOE adjustment advisory from their news feed."""
+def fetch_doe_heuristic() -> "dict | None":
+    """Heuristic fallback: regex-based extraction."""
     try:
         import requests
         headers = {"User-Agent": "FuelWatchPH/1.0 (+https://phfuelwatch.com)"}
-        # DOE Energy Regulatory Office press releases RSS / news
         urls = [
             "https://www.doe.gov.ph/price-oil-monitoring",
             "https://www.doe.gov.ph/news-and-updates",
@@ -64,10 +149,7 @@ def fetch_doe() -> "dict | None":
             if not r.ok:
                 continue
             html = r.text.lower()
-            # Look for adjustment keywords near price figures
             if "effective" in html and ("diesel" in html or "gasoline" in html):
-                print(f"  found potential advisory at {url}")
-                # Simple heuristic — real parser would need Playwright for JS SPAs
                 items = []
                 for fuel_kw, fuel_label in [
                     ("diesel", "Diesel"),
@@ -82,14 +164,20 @@ def fetch_doe() -> "dict | None":
                     if delta is not None:
                         items.append({"fuel": fuel_label, "delta": delta})
                 if items:
-                    return {
-                        "expires": next_monday(),
-                        "items": items,
-                        "source": "DOE Advisory (auto-parsed)",
-                    }
+                    return {"expires": next_monday(), "items": items, "source": "DOE Advisory (auto-parsed)"}
     except Exception as e:
-        print(f"  fetch failed: {e}", file=sys.stderr)
+        print(f"  heuristic fetch failed: {e}", file=sys.stderr)
     return None
+
+
+def fetch_doe() -> "dict | None":
+    """Try AI-powered parsing first, fall back to heuristic."""
+    print("  Trying AI-powered extraction…")
+    data = fetch_doe_ai()
+    if data:
+        return data
+    print("  Falling back to heuristic parser…")
+    return fetch_doe_heuristic()
 
 
 def manual_input() -> dict:
@@ -102,13 +190,15 @@ def manual_input() -> dict:
         try:
             items.append({"fuel": fuel_label, "delta": float(val)})
         except ValueError:
-            print(f"  skipped (invalid)")
+            print("  skipped (invalid)")
     source = input("Source label (e.g. 'DOE Advisory No. 2026-12'): ").strip() or "DOE Advisory"
     expires = input(f"Effective date [{next_monday()}]: ").strip() or next_monday()
     return {"expires": expires, "items": items, "source": source}
 
 
 def main():
+    _load_env_local()
+
     import argparse
     ap = argparse.ArgumentParser()
     ap.add_argument("--manual", action="store_true", help="Interactive manual input")
@@ -123,10 +213,10 @@ def main():
     if args.manual:
         data = manual_input()
     else:
-        print("Trying to fetch DOE adjustment advisory…")
+        print("Fetching DOE adjustment advisory…")
         data = fetch_doe()
         if not data:
-            print("  auto-fetch returned no results — leaving existing file unchanged")
+            print("  no results — leaving existing file unchanged")
             print("  Run with --manual to enter the advisory manually")
             return
 

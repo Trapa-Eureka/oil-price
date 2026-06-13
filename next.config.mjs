@@ -1,5 +1,7 @@
 import { withSentryConfig } from "@sentry/nextjs";
 
+const isDev = process.env.NODE_ENV === "development";
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   async headers() {
@@ -18,9 +20,10 @@ const nextConfig = {
           //   blob: (script-src)  : MapLibre spawns web workers via blob: URLs
           //   worker-src blob:    : same reason
           //   'unsafe-inline' (style-src): MapLibre injects styles at runtime
+          //   'unsafe-eval' (dev only)  : webpack HMR uses eval(); prod build does not
           { key: "Content-Security-Policy", value: [
             "default-src 'self'",
-            "script-src 'self' 'wasm-unsafe-eval' blob: https://va.vercel-scripts.com",
+            `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} 'wasm-unsafe-eval' blob: https://va.vercel-scripts.com`,
             "style-src 'self' 'unsafe-inline'",
             "img-src 'self' data: blob: https://fjxztoojzmcxplwqgddu.supabase.co https://tiles.openfreemap.org",
             "font-src 'self' https://tiles.openfreemap.org",

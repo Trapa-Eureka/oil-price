@@ -1007,6 +1007,7 @@ let searchTimer = null;
 const NL_KEYWORDS = /diesel|gasoline|ron\s*9[157]|ron97|shell|petron|caltex|phoenix|total|flying\s*v|unioil|seaoil|ptt|jetti|my\s*gas|cheapest|nearest|near|cheap|24.?h/i;
 
 async function applyAISearch(q) {
+  toast("Searching…");
   const res = await fetch("/api/ai/search", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -1015,21 +1016,27 @@ async function applyAISearch(q) {
   if (!res.ok) throw new Error("ai search failed");
   const { location, fuel: fuelHint, brand: brandHint, summary } = await res.json();
 
+  let filtersChanged = false;
   if (fuelHint && FUELS.find(f => f.key === fuelHint)) {
     fuel = fuelHint;
-    buildFilters();
+    filtersChanged = true;
   }
   if (brandHint !== undefined) {
     brandFilter = brandHint || null;
-    buildFilters();
+    filtersChanged = true;
   }
+  if (filtersChanged) buildFilters();
 
   if (location) {
     const geo = await geocodeDest(location);
     if (geo) {
       map.flyTo({ center: geo, zoom: 13 });
+      map.once("moveend", renderStations);
+    } else if (filtersChanged) {
       renderStations();
     }
+  } else if (filtersChanged) {
+    renderStations();
   }
 
   if (summary) toast(summary);

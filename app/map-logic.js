@@ -356,8 +356,7 @@ function openSheet(s) {
     s.town.split(",")[0].trim().toLowerCase() !== pr.area.city.toLowerCase();
   document.getElementById("shNote").textContent =
     pr ? `${srcLabel[pr.src]}${basisDiffers ? ` (nearest DOE area: ${pr.area.city})` : ""} from DOE weekly monitoring (${week}). Tap Report to submit the exact pump price.` : "";
-  document.getElementById("rform").classList.remove("open");
-  document.getElementById("aform").classList.remove("open");
+  closeAllForms();
   // favorite / alert state
   document.getElementById("favIc").innerHTML =
     icon("heart", 21, { filled: favs.has(s.id), color: favs.has(s.id) ? "#ef4444" : undefined });
@@ -386,6 +385,12 @@ map.on("click", () => { sheet.classList.remove("open"); selectedId = null;
   history.replaceState(null, "", location.pathname);
   stationMarkers.forEach(m => m.getElement().classList.remove("selected")); });
 
+// Prevent touches on the sheet from bubbling to the map and triggering the
+// map.on("click") close handler — MapLibre synthesises clicks from touchend
+// coordinates and will see the tap as a map click without this guard.
+sheet.addEventListener("touchstart", ev => ev.stopPropagation(), { passive: true });
+sheet.addEventListener("click", ev => ev.stopPropagation());
+
 /* Mobile keyboards overlay the page instead of resizing it, hiding the
    bottom sheet (and its price inputs). Rather than lifting the sheet (which
    leaves a see-through gap of map between sheet and keyboard), stretch the
@@ -410,11 +415,23 @@ function toast(msg) {
   t.textContent = msg; t.classList.add("show");
   setTimeout(() => t.classList.remove("show"), 2200);
 }
+
+function closeAllForms() {
+  document.getElementById("rform").classList.remove("open");
+  document.getElementById("aform").classList.remove("open");
+  document.getElementById("cform").classList.remove("open");
+}
+
+// Each action button uses exclusive-open: tapping an already-open form
+// closes it; tapping a different one closes all others first.
 document.getElementById("reportBtn").onclick = () => {
   const f = document.getElementById("rform");
-  f.classList.toggle("open");
-  if (f.classList.contains("open"))
+  const opening = !f.classList.contains("open");
+  closeAllForms();
+  if (opening) {
+    f.classList.add("open");
     document.getElementById("rprice").focus({ preventScroll: true });
+  }
 };
 document.getElementById("rcancel").onclick = () =>
   document.getElementById("rform").classList.remove("open");
@@ -443,7 +460,8 @@ document.getElementById("rsubmit").onclick = async () => {
     toast("Report failed: " + e.message);
   }
 };
-document.getElementById("favBtn").onclick = () => {
+document.getElementById("favBtn").onclick = (ev) => {
+  ev.stopPropagation();
   const s = stations.find(x => x.id === selectedId);
   if (!s) return;
   if (favs.has(s.id)) { favs.delete(s.id); toast("Removed from favorites"); }
@@ -457,13 +475,15 @@ document.getElementById("favBtn").onclick = () => {
 /* ---------- price alerts ---------- */
 document.getElementById("alertBtn").onclick = () => {
   const f = document.getElementById("aform");
-  document.getElementById("rform").classList.remove("open");
-  f.classList.toggle("open");
-  const al = alerts[selectedId];
-  document.getElementById("aprice").value = al ? al.target : "";
-  document.getElementById("aremove").style.display = al ? "" : "none";
-  if (f.classList.contains("open"))
+  const opening = !f.classList.contains("open");
+  closeAllForms();
+  if (opening) {
+    const al = alerts[selectedId];
+    document.getElementById("aprice").value = al ? al.target : "";
+    document.getElementById("aremove").style.display = al ? "" : "none";
+    f.classList.add("open");
     document.getElementById("aprice").focus({ preventScroll: true });
+  }
 };
 document.getElementById("acancel").onclick = () =>
   document.getElementById("aform").classList.remove("open");
@@ -900,12 +920,12 @@ document.getElementById("rphoto").onchange = async (e) => {
 /* ---------- trip cost calculator ---------- */
 const cform = document.getElementById("cform");
 document.getElementById("costBtn").onclick = () => {
-  document.getElementById("rform").classList.remove("open");
-  document.getElementById("aform").classList.remove("open");
-  cform.classList.toggle("open");
-  if (cform.classList.contains("open")) {
+  const opening = !cform.classList.contains("open");
+  closeAllForms();
+  if (opening) {
     document.getElementById("cEff").value = localStorage.fw_eff || "";
     document.getElementById("cDist").value = localStorage.fw_dist || "";
+    cform.classList.add("open");
     computeCost();
     document.getElementById("cDist").focus({ preventScroll: true });
   }

@@ -90,19 +90,19 @@ export default function Home() {
             <div className="repline" id="shReported"></div>
           </div>
         </div>
-        <div className="rform" id="rform">
-          <input id="rprice" type="number" step="0.01" min="30" max="250" placeholder="Pump price (₱/L)" />
-          <button className="cancel" id="rphotoBtn" title="Attach a photo of the price board"><Camera size={16} className="lic" /></button>
-          <input id="rphoto" type="file" accept="image/*" capture="environment" style={{ display: "none" }} />
-          <button className="submit" id="rsubmit">Submit</button>
-          <button className="cancel" id="rcancel"><X size={14} className="lic" /></button>
-        </div>
         <div className="actions">
           <button className="act" id="favBtn"><span className="ic" id="favIc"><Heart size={21} /></span><span id="favLbl">Save</span></button>
           <button className="act" id="alertBtn"><span className="ic"><Bell size={21} /></span><span id="alertLbl">Alert</span></button>
           <button className="act" id="reportBtn"><span className="ic"><MessageCircle size={21} /></span>Report</button>
           <button className="act" id="costBtn"><span className="ic"><Calculator size={21} /></span>Cost</button>
           <a className="go" id="goBtn" target="_blank" rel="noopener"><Navigation size={16} className="lic" /> <span id="goLbl">Go</span></a>
+        </div>
+        <div className="rform" id="rform">
+          <input id="rprice" type="number" step="0.01" min="30" max="250" placeholder="Pump price (₱/L)" />
+          <button className="cancel" id="rphotoBtn" title="Attach a photo of the price board"><Camera size={16} className="lic" /></button>
+          <input id="rphoto" type="file" accept="image/*" capture="environment" style={{ display: "none" }} />
+          <button className="submit" id="rsubmit">Submit</button>
+          <button className="cancel" id="rcancel"><X size={14} className="lic" /></button>
         </div>
         <div className="rform cform" id="cform">
           <input id="cEff" type="number" step="0.1" min="1" max="60" placeholder="km/L" />

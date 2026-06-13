@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { COOKIE, MAX_AGE, tokenFor } from "../_auth";
+import { checkRateLimit } from "../../_lib/rateLimit";
 
 export async function POST(req: NextRequest) {
+  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+  if (!checkRateLimit(`admin-login:${ip}`, 5, 15 * 60 * 1000)) {
+    return NextResponse.json({ error: "too many attempts" }, { status: 429 });
+  }
   const { password } = await req.json().catch(() => ({ password: "" }));
   const expected = process.env.ADMIN_PASSWORD;
   if (!expected || password !== expected) {

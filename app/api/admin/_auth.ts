@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { createHash } from "crypto";
+import { createHash, timingSafeEqual } from "crypto";
 
 export const COOKIE = "admin_session";
 export const MAX_AGE = 60 * 60 * 8;
@@ -14,5 +14,8 @@ export function verifySession(req: NextRequest): boolean {
   const token = req.cookies.get(COOKIE)?.value;
   const expected = process.env.ADMIN_PASSWORD;
   if (!token || !expected) return false;
-  return token === tokenFor(expected);
+  const a = Buffer.from(token);
+  const b = Buffer.from(tokenFor(expected));
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
 }

@@ -360,7 +360,7 @@ function openSheet(s) {
       `${icon("message-circle", 12)} reported ${agoText(rep.ts)} · ${rep.count} report${rep.count > 1 ? "s" : ""}`
       + (rep.up ? ` · ${icon("thumbs-up", 12)} ${rep.up}` : "")
       + ` <button class="upbtn" id="upBtn">${icon("thumbs-up", 11)} Confirm</button>`
-      + (rep.photo ? ` <a class="repthumb" href="${rep.photo}" target="_blank" rel="noopener"><img src="${rep.photo}" alt="price board photo"></a>` : "");
+      + (rep.photo ? ` <a class="repthumb" href="${esc(rep.photo)}" target="_blank" rel="noopener"><img src="${esc(rep.photo)}" alt="price board photo"></a>` : "");
     document.getElementById("upBtn").onclick = async () => {
       try {
         const r = await fetch("/api/confirm", {

@@ -1,9 +1,14 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { NextRequest, NextResponse } from "next/server";
+import { checkRateLimit } from "../../_lib/rateLimit";
 
 const client = new Anthropic();
 
 export async function POST(req: NextRequest) {
+  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
+  if (!checkRateLimit(`tip:${ip}`, 30, 60 * 60 * 1000)) {
+    return NextResponse.json({ tip: null, error: "rate limited" }, { status: 429 });
+  }
   try {
     const { fuel, totalKm, stations } = await req.json();
     if (!stations?.length) return NextResponse.json({ tip: null });

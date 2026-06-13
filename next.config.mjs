@@ -13,6 +13,21 @@ const nextConfig = {
           // the map needs geolocation; nothing else asks for device APIs
           { key: "Permissions-Policy",
             value: "geolocation=(self), camera=(), microphone=(), payment=()" },
+          // CSP — MapLibre 4.x needs:
+          //   'wasm-unsafe-eval'  : WebAssembly shader compilation
+          //   blob: (script-src)  : MapLibre spawns web workers via blob: URLs
+          //   worker-src blob:    : same reason
+          //   'unsafe-inline' (style-src): MapLibre injects styles at runtime
+          { key: "Content-Security-Policy", value: [
+            "default-src 'self'",
+            "script-src 'self' 'wasm-unsafe-eval' blob: https://va.vercel-scripts.com",
+            "style-src 'self' 'unsafe-inline'",
+            "img-src 'self' data: blob: https://fjxztoojzmcxplwqgddu.supabase.co https://tiles.openfreemap.org",
+            "font-src 'self' https://tiles.openfreemap.org",
+            "connect-src 'self' https://tiles.openfreemap.org https://nominatim.openstreetmap.org https://photon.komoot.io https://fjxztoojzmcxplwqgddu.supabase.co https://o4511072030818304.ingest.us.sentry.io https://va.vercel-scripts.com",
+            "worker-src blob:",
+            "frame-ancestors 'none'",
+          ].join("; ") },
         ],
       },
     ];

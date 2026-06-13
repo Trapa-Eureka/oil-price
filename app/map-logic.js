@@ -381,31 +381,43 @@ function openSheet(s) {
   // shareable URL: copying the address bar now links straight to this station
   history.replaceState(null, "", `?station=${encodeURIComponent(s.id)}`);
 }
-map.on("click", (e) => {
-  // Belt-and-suspenders: if the click coordinates land inside the open sheet,
-  // ignore it — this fires when MapLibre synthesises a click from a touchend
-  // that originated on the sheet but somehow wasn't stopped before reaching
-  // MapLibre's document-level touch listener.
-  if (sheet.classList.contains("open")) {
-    const orig = e.originalEvent;
-    const cx = orig?.clientX ?? orig?.changedTouches?.[0]?.clientX;
-    const cy = orig?.clientY ?? orig?.changedTouches?.[0]?.clientY;
-    if (cx != null && cy != null) {
-      const r = sheet.getBoundingClientRect();
-      if (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) return;
-    }
-  }
+// Close the sheet when the user taps blank map space.
+//
+// We do NOT use map.on("click") for this because MapLibre synthesises that
+// event from document-level touch listeners — it fires for *any* touchend
+// anywhere on the page, including taps on the sheet which is a sibling of
+// the map container.  Instead we listen for touches directly on the map
+// container element: the sheet is outside that container, so its taps never
+// bubble through it.  Only genuine map taps reach this listener.
+const _mapEl = map.getContainer();
+let _mapTapOrigin = null;
+
+_mapEl.addEventListener("touchstart", (e) => {
+  _mapTapOrigin = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+}, { passive: true });
+
+_mapEl.addEventListener("touchend", (e) => {
+  const origin = _mapTapOrigin;
+  _mapTapOrigin = null;
+  if (!origin) return;
+  const dx = Math.abs(e.changedTouches[0].clientX - origin.x);
+  const dy = Math.abs(e.changedTouches[0].clientY - origin.y);
+  if (dx > 12 || dy > 12) return; // pan/zoom gesture, not a tap
+  if (e.target.closest(".stpin, .citychip")) return; // tapped a marker or chip
+  if (!sheet.classList.contains("open")) return;
   sheet.classList.remove("open"); selectedId = null;
   history.replaceState(null, "", location.pathname);
   stationMarkers.forEach(m => m.getElement().classList.remove("selected"));
-});
+}, { passive: true });
 
-// MapLibre on mobile synthesises map clicks from touchend events that bubble
-// to the document.  Stop both touchstart AND touchend at the sheet boundary so
-// MapLibre never sees taps that originated inside the sheet.
-sheet.addEventListener("touchstart", ev => ev.stopPropagation(), { passive: true });
-sheet.addEventListener("touchend",   ev => ev.stopPropagation(), { passive: true });
-sheet.addEventListener("click",      ev => ev.stopPropagation());
+// Desktop mouse click (non-touch) — still needed for desktop browsers
+map.on("click", () => {
+  if (sheet.classList.contains("open")) {
+    sheet.classList.remove("open"); selectedId = null;
+    history.replaceState(null, "", location.pathname);
+    stationMarkers.forEach(m => m.getElement().classList.remove("selected"));
+  }
+});
 
 /* Mobile keyboards overlay the page instead of resizing it, hiding the
    bottom sheet (and its price inputs). Rather than lifting the sheet (which

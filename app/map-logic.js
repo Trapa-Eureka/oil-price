@@ -381,9 +381,14 @@ function openSheet(s) {
   // shareable URL: copying the address bar now links straight to this station
   history.replaceState(null, "", `?station=${encodeURIComponent(s.id)}`);
 }
-map.on("click", () => { sheet.classList.remove("open"); selectedId = null;
+map.on("click", (e) => {
+  // Ignore clicks whose original DOM target is inside the sheet — these are
+  // button/input taps that MapLibre synthesises as map clicks on mobile.
+  if (e.originalEvent && sheet.contains(e.originalEvent.target)) return;
+  sheet.classList.remove("open"); selectedId = null;
   history.replaceState(null, "", location.pathname);
-  stationMarkers.forEach(m => m.getElement().classList.remove("selected")); });
+  stationMarkers.forEach(m => m.getElement().classList.remove("selected"));
+});
 
 // Prevent touches on the sheet from bubbling to the map and triggering the
 // map.on("click") close handler — MapLibre synthesises clicks from touchend
@@ -930,7 +935,11 @@ document.getElementById("costBtn").onclick = () => {
     document.getElementById("cDist").focus({ preventScroll: true });
   }
 };
-document.getElementById("cClose").onclick = () => cform.classList.remove("open");
+document.getElementById("cClose").onclick = () => {
+  document.getElementById("cEff").value = "";
+  document.getElementById("cDist").value = "";
+  document.getElementById("cResult").textContent = "—";
+};
 
 function computeCost() {
   const eff = parseFloat(document.getElementById("cEff").value);
@@ -949,7 +958,11 @@ document.getElementById("cDist").oninput = computeCost;
 Draggable.create(sheet, {
   type: "y",
   trigger: sheet,
-  onPress() { sheet.style.transition = "none"; },
+  onPress(e) {
+    // Don't intercept taps on interactive elements — let them handle natively
+    if (e.target.closest("button, input, a, select")) { this.endDrag(e); return; }
+    sheet.style.transition = "none";
+  },
   liveSnap: { y: v => Math.max(0, v) }, // only drag downward
   onRelease() {
     const drag = this;

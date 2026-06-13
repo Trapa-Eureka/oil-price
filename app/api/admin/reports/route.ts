@@ -36,8 +36,9 @@ export async function DELETE(req: NextRequest) {
   if (!client)
     return NextResponse.json({ error: "db not configured" }, { status: 503 });
 
-  const id = new URL(req.url).searchParams.get("id");
-  if (!id)
+  const idRaw = new URL(req.url).searchParams.get("id");
+  const id = idRaw ? parseInt(idRaw, 10) : NaN;
+  if (!idRaw || !Number.isInteger(id) || id <= 0)
     return NextResponse.json({ error: "id required" }, { status: 400 });
 
   const { error } = await client.from("reports").delete().eq("id", id);

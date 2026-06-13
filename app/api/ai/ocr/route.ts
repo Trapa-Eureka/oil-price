@@ -12,6 +12,10 @@ export async function POST(req: NextRequest) {
   try {
     const { image } = await req.json();
     if (!image) return NextResponse.json({ price: null }, { status: 400 });
+    // ~600 KB binary ≈ 800 KB base64; client compresses before sending
+    if (typeof image !== "string" || image.length > 900_000) {
+      return NextResponse.json({ price: null, error: "image too large" }, { status: 413 });
+    }
 
     // Strip data URL prefix (data:image/jpeg;base64,...)
     const base64 = image.replace(/^data:image\/[^;]+;base64,/, "");

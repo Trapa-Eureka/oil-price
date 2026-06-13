@@ -143,6 +143,7 @@ export async function rateLimited(ipHash: string): Promise<boolean> {
 
 /* ---- DOE plausibility band (from the bundled weekly JSON) ---- */
 let stationArea: Map<string, string> | null = null;
+let stationBrand: Map<string, string> | null = null;
 let areaProducts: Record<string, any> | null = null;
 
 async function loadDoe() {
@@ -157,8 +158,12 @@ async function loadDoe() {
     stationArea = new Map(
       stations.filter((s: any) => s.area).map((s: any) => [s.id, s.area]),
     );
+    stationBrand = new Map(
+      stations.map((s: any) => [s.id, s.brand || "INDEPENDENT"]),
+    );
   } catch {
     stationArea = new Map();
+    stationBrand = new Map();
     areaProducts = {};
   }
 }
@@ -174,6 +179,53 @@ export async function plausible(
   if (!overall) return true;
   const [lo, hi] = overall;
   return price >= lo * (1 - BAND_SLACK) && price <= hi * (1 + BAND_SLACK);
+}
+
+export async function plausibleAI(
+  station: string,
+  fuel: string,
+  price: number,
+): Promise<{ ok: boolean; reason?: string }> {
+  try {
+    await loadDoe();
+    const area = stationArea!.get(station);
+    const brand = stationBrand!.get(station) || "INDEPENDENT";
+    const overall = area ? areaProducts![area]?.[fuel]?.overall : null;
+
+    const doeLine = overall
+      ? `DOE band for this area: ₱${overall[0].toFixed(2)} – ₱${overall[1].toFixed(2)}`
+      : "No DOE band available for this area";
+    const midpoint = overall ? ((overall[0] + overall[1]) / 2).toFixed(2) : null;
+
+    const Anthropic = (await import("@anthropic-ai/sdk")).default;
+    const client = new Anthropic();
+
+    const msg = await Promise.race([
+      client.messages.create({
+        model: "claude-haiku-4-5-20251001",
+        max_tokens: 64,
+        messages: [{
+          role: "user",
+          content:
+            `Report: ${brand} station · ${area || "unknown area"} · ${fuel}\n` +
+            `Reported price: ₱${price.toFixed(2)}\n` +
+            `${doeLine}\n` +
+            (midpoint ? `Area midpoint: ₱${midpoint}\n` : "") +
+            `\nIs this report plausible? Consider typos and obvious outliers. ` +
+            `Return JSON only: {"valid":true,"reason":""} or {"valid":false,"reason":"brief reason"}`,
+        }],
+      }),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 3000)),
+    ]);
+
+    const raw = (msg as any).content[0].text.trim();
+    const m = raw.match(/\{.*\}/s);
+    if (!m) return { ok: true };
+    const result = JSON.parse(m[0]);
+    return { ok: result.valid !== false, reason: result.reason || undefined };
+  } catch {
+    return { ok: true }; // fail open — never block a report due to AI unavailability
+  }
 }
 
 /* ---- aggregation ---- */

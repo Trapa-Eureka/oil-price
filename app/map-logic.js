@@ -999,21 +999,67 @@ Promise.all([
   };
 });
 
-/* ---------- area search (Nominatim geocoding, PH only) ---------- */
+/* ---------- area search (Nominatim + AI natural-language, PH only) ---------- */
 const searchInput = document.getElementById("searchInput");
 const searchResults = document.getElementById("searchResults");
 let searchTimer = null;
+
+const NL_KEYWORDS = /diesel|gasoline|ron\s*9[157]|ron97|shell|petron|caltex|phoenix|total|flying\s*v|unioil|seaoil|ptt|jetti|my\s*gas|cheapest|nearest|near|cheap|24.?h/i;
+
+async function applyAISearch(q) {
+  const res = await fetch("/api/ai/search", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query: q }),
+  });
+  if (!res.ok) throw new Error("ai search failed");
+  const { location, fuel: fuelHint, brand: brandHint, summary } = await res.json();
+
+  if (fuelHint && FUELS.find(f => f.key === fuelHint)) {
+    fuel = fuelHint;
+    buildFilters();
+  }
+  if (brandHint !== undefined) {
+    brandFilter = brandHint || null;
+    buildFilters();
+  }
+
+  if (location) {
+    const geo = await geocodeDest(location);
+    if (geo) {
+      map.flyTo({ center: geo, zoom: 13 });
+      renderStations();
+    }
+  }
+
+  if (summary) toast(summary);
+  safeTrack("nl_search", { query: q });
+  searchResults.classList.remove("show");
+  searchInput.value = location || q;
+}
+
 searchInput.addEventListener("input", () => {
   clearTimeout(searchTimer);
   const q = searchInput.value.trim();
   if (q.length < 2) { searchResults.classList.remove("show"); return; }
   searchTimer = setTimeout(async () => {
     try {
+      if (NL_KEYWORDS.test(q)) {
+        // Natural language query — show an AI row immediately
+        searchResults.innerHTML = "";
+        const aiEl = document.createElement("div");
+        aiEl.className = "ritem";
+        aiEl.innerHTML = `<div>Search for "${esc(q)}"</div><div class="sub">AI-powered filter</div>`;
+        aiEl.onclick = () => applyAISearch(q).catch(() => toast("Search failed — try again"));
+        searchResults.appendChild(aiEl);
+        searchResults.classList.add("show");
+        // Also try geocoding the query as-is for location fallback
+      }
       const url = "https://nominatim.openstreetmap.org/search?format=json&countrycodes=ph&limit=5&q="
         + encodeURIComponent(q);
       const res = await fetch(url, { headers: { "Accept-Language": "en" } });
       const items = await res.json();
-      searchResults.innerHTML = "";
+      if (!NL_KEYWORDS.test(q)) searchResults.innerHTML = "";
       for (const it of items) {
         const el = document.createElement("div");
         el.className = "ritem";
@@ -1028,7 +1074,7 @@ searchInput.addEventListener("input", () => {
         };
         searchResults.appendChild(el);
       }
-      searchResults.classList.toggle("show", items.length > 0);
+      searchResults.classList.toggle("show", searchResults.children.length > 0);
     } catch (e) { /* geocoder unreachable; keep quiet */ }
   }, 400);
 });
@@ -1221,6 +1267,27 @@ function distToSegKm(p, a, b) {
   return Math.hypot(px - t * bx, py - t * by);
 }
 
+function routeCumKm(coords) {
+  const cum = [0];
+  for (let i = 1; i < coords.length; i++) {
+    const cos = Math.cos(coords[i - 1][1] * Math.PI / 180);
+    const dx = (coords[i][0] - coords[i - 1][0]) * cos * 111;
+    const dy = (coords[i][1] - coords[i - 1][1]) * 111;
+    cum.push(cum[i - 1] + Math.hypot(dx, dy));
+  }
+  return cum;
+}
+
+function stationKmAlong(s, coords, cumKm, step) {
+  const pt = [s.lon, s.lat];
+  let bestSeg = 0, bestDist = Infinity;
+  for (let i = 0; i + step < coords.length; i += step) {
+    const d = distToSegKm(pt, coords[i], coords[i + step]);
+    if (d < bestDist) { bestDist = d; bestSeg = i; }
+  }
+  return cumKm[bestSeg] || 0;
+}
+
 /* destination geocoding: Photon (great at POI/building names, supports
    location bias) first, Nominatim as fallback — both free, no keys */
 async function geocodeDest(q) {
@@ -1299,35 +1366,42 @@ async function runRouteTo(to, label) {
     /* cheapest stations along route */
     const rr = document.getElementById("routeResults");
     if (rr) {
+      const cumKm = routeCumKm(coords);
+      const totalKm = (osrm.routes[0].distance || 0) / 1000;
+
       const priced = [...ids]
         .map(id => stations.find(s => s.id === id))
         .filter(Boolean)
-        .map(s => ({ s, pr: priceFor(s, fuel) }))
+        .map(s => ({ s, pr: priceFor(s, fuel), km: stationKmAlong(s, coords, cumKm, step) }))
         .filter(x => x.pr?.range?.[0] != null)
         .sort((a, b) => a.pr.range[0] - b.pr.range[0])
         .slice(0, 5);
+
       if (priced.length) {
-        const delta = id => {
+        const deltaHtml = id => {
           const s = stations.find(st => st.id === id);
           if (!s) return "";
           const d = areaDelta(s.area, fuel);
           if (d == null || Math.abs(d) < 0.005) return "";
           return `<span class="rp-delta" style="color:${d < 0 ? "var(--green)" : "var(--red)"}">${d < 0 ? "▼" : "▲"}₱${Math.abs(d).toFixed(2)}</span>`;
         };
+        const stationRows = priced.map(({ s, pr }) => {
+          const st = brandStyle(s.brand);
+          const area = pr.area ? pr.area.city : (s.town || "");
+          return `<div class="rp-ritem" data-id="${esc(s.id)}">` +
+            `<div class="rp-rbrand" style="background:${st.bg}">${st.txt}</div>` +
+            `<div class="rp-rinfo">` +
+              `<div class="rp-rname">${esc(s.name)}</div>` +
+              `<div class="rp-rsub">${esc(area)}</div>` +
+            `</div>` +
+            `<div class="rp-rprice">${fmt(pr.range[0])}${deltaHtml(s.id)}</div>` +
+          `</div>`;
+        }).join("");
+
         rr.innerHTML =
+          `<div class="rp-tip" id="rpTip" style="display:none"></div>` +
           `<div class="rp-rhdr">Cheapest along route · ${esc(fuelLabel())}</div>` +
-          priced.map(({ s, pr }) => {
-            const st = brandStyle(s.brand);
-            const area = pr.area ? pr.area.city : (s.town || "");
-            return `<div class="rp-ritem" data-id="${esc(s.id)}">` +
-              `<div class="rp-rbrand" style="background:${st.bg}">${st.txt}</div>` +
-              `<div class="rp-rinfo">` +
-                `<div class="rp-rname">${esc(s.name)}</div>` +
-                `<div class="rp-rsub">${esc(area)}</div>` +
-              `</div>` +
-              `<div class="rp-rprice">${fmt(pr.range[0])}${delta(s.id)}</div>` +
-            `</div>`;
-          }).join("") ;
+          stationRows;
         rr.style.display = "";
         rr.querySelectorAll(".rp-ritem").forEach(el => {
           el.addEventListener("click", () => {
@@ -1335,6 +1409,35 @@ async function runRouteTo(to, label) {
             if (st) openSheet(st);
           });
         });
+
+        /* async AI recommendation — show when ready */
+        fetch("/api/ai/route-tip", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fuel: fuelLabel(),
+            totalKm,
+            stations: priced.map(({ s, pr, km }) => ({
+              name: s.name, brand: s.brand, price: pr.range[0], km,
+            })),
+          }),
+        }).then(r => r.json()).then(({ tip, station }) => {
+          const tipEl = document.getElementById("rpTip");
+          if (!tipEl || !tip) return;
+          const rec = priced.find(({ s }) =>
+            station && s.name.toLowerCase().includes(station.toLowerCase()));
+          tipEl.innerHTML =
+            `<span class="rp-tip-ic">💡</span>${esc(tip)}`;
+          if (rec) {
+            const id = rec.s.id;
+            tipEl.style.cursor = "pointer";
+            tipEl.addEventListener("click", () => {
+              const st = stations.find(s => s.id === id);
+              if (st) openSheet(st);
+            });
+          }
+          tipEl.style.display = "flex";
+        }).catch(() => {});
       } else {
         rr.style.display = "none";
       }

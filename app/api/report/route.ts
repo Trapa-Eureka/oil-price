@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { db, FUELS, hashIp, plausible, rateLimited, saveReport, uploadPhoto } from "../_lib/reports";
+import { db, FUELS, hashIp, plausible, plausibleAI, rateLimited, saveReport, uploadPhoto } from "../_lib/reports";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +29,13 @@ export async function POST(req: NextRequest) {
   if (!(await plausible(station, fuel, price))) {
     return NextResponse.json(
       { error: "price far outside the DOE range for this area" },
+      { status: 422 },
+    );
+  }
+  const aiCheck = await plausibleAI(station, fuel, price);
+  if (!aiCheck.ok) {
+    return NextResponse.json(
+      { error: aiCheck.reason || "price looks unusual for this station — please verify" },
       { status: 422 },
     );
   }

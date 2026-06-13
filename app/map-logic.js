@@ -140,10 +140,18 @@ function priceFor(station, fuelKey) {
   const area = prices.areas[station.area];
   const e = area ? area.products[fuelKey] : null;
   if (e) {
+    // Tier 1: brand-specific price in this exact DOE city area
     const b = e.brands[station.brand] || e.brands.INDEPENDENT;
     if (b) return { range: b, src: "brand", area };
+    // Tier 2: city-wide overall range
     if (e.overall) return { range: e.overall, src: "city", area };
   }
+  // Tier 3: regional brand price (from brand_prices.json — brand websites or
+  //          DOE area medians aggregated by region). station.region is baked in
+  //          build_all.py so it's available even when station.area is null.
+  const region = station.region || area?.region;
+  const bp = region && brandPrices[region]?.[station.brand]?.[fuelKey];
+  if (bp != null) return { range: [bp, bp], src: "brand_reg", area: area || null };
   if (area) {
     const pa = (provAgg[area.province] || {})[fuelKey] || {};
     const pb = pa[station.brand] || pa.INDEPENDENT || pa.__all;
@@ -347,7 +355,7 @@ function openSheet(s) {
       + (dN != null ? ` · ${deltaText(dN)} vs last week` : "");
     document.getElementById("shReported").textContent = "";
   }
-  const srcLabel = { brand: "Brand price band", city: "Area-wide range",
+  const srcLabel = { brand: "Brand price band", brand_reg: "Regional brand price", city: "Area-wide range",
     province: "Province-wide brand range", national: "Nationwide brand range" };
   const week = pr && pr.area ? pr.area.week : "latest";
   const basisDiffers = pr && pr.area && s.town &&
@@ -827,13 +835,15 @@ function autoLocate() {
 
 /* ---------- boot ---------- */
 let pricesPrev = null;
+let brandPrices = {}; // { region: { brand: { fuel: price } } }
 Promise.all([
   fetch("data/prices.json").then(r => r.json()),
   fetch("data/stations.json").then(r => r.json()),
   fetch("data/prices-prev.json").then(r => r.ok ? r.json() : null).catch(() => null),
+  fetch("data/brand_prices.json").then(r => r.ok ? r.json() : {}).catch(() => {}),
   loadReports(),
-]).then(([p, s, prev]) => {
-  prices = p; stations = s; pricesPrev = prev;
+]).then(([p, s, prev, bp]) => {
+  prices = p; stations = s; pricesPrev = prev; brandPrices = bp || {};
   // (brand, town) -> station count: a unique pair lets us pass the waypoint
   // to Google Maps BY NAME (label shows the station) with no mismatch risk
   brandTownCount.clear();

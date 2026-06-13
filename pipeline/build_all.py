@@ -8,6 +8,8 @@ Steps:
    Garbled overprinted labels (two names' glyphs interleaved by the PDF) are
    recovered by subsequence matching against same-province places.
 3. Assign every OSM station to the nearest geocoded area (<= MAX_KM).
+4. Build brand_prices.json: median brand price per region, derived from DOE
+   areas + optional live scrape from brand websites (Shell, Petron, Caltex…).
 """
 import json
 import math
@@ -20,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from parse_doe_pdf import parse as parse_ncr
 from parse_doe_regional import parse as parse_regional, parse_pages
 from ocr_pdf import ocr_pdf
+from scrape_brands import build as build_brand_prices
 
 DATA = Path(__file__).parent.parent / "data"
 WEB = Path(__file__).parent.parent / "web" / "data"
@@ -266,6 +269,9 @@ def main():
                 best, dist = key, d
         s["area"] = best if dist <= MAX_KM else None
         assigned += s["area"] is not None
+        # region: from area if assigned, otherwise nearest area regardless of cap
+        s["region"] = geocoded[s["area"]]["region"] if s["area"] \
+            else (geocoded[best]["region"] if best else None)
         # home town: nearest municipality/city centroid (any of the 1,646)
         tbest, tdist = None, 1e9
         for name, lat, lon, prov in towns:
@@ -292,6 +298,19 @@ def main():
             slug += "-2"
         used_slugs.add(slug)
         a["slug"] = slug
+
+    # --- brand prices (DOE-derived + optional web scrape) ---
+    try:
+        brand_prices = build_brand_prices(geocoded, run_scrapers=True)
+        total_bp = sum(
+            len(fuels)
+            for brands in brand_prices.values()
+            for fuels in brands.values()
+        )
+        print(f"brand prices: {len(brand_prices)} regions, {total_bp} brand×fuel entries")
+    except Exception as e:
+        print(f"brand prices skipped: {e}", file=sys.stderr)
+        brand_prices = {}
 
     pub = Path(__file__).parent.parent / "public" / "data"
     pub.mkdir(parents=True, exist_ok=True)
@@ -352,12 +371,16 @@ def main():
     WEB.mkdir(parents=True, exist_ok=True)
     payload_prices = json.dumps({"weeks": weeks, "areas": geocoded}, ensure_ascii=False)
     payload_stations = json.dumps(stations, ensure_ascii=False)
+    payload_brand = json.dumps(brand_prices, ensure_ascii=False)
     targets = [WEB, Path(__file__).parent.parent / "public" / "data"]
     for t in targets:
         t.mkdir(parents=True, exist_ok=True)
         (t / "prices.json").write_text(payload_prices)
         (t / "stations.json").write_text(payload_stations)
-    print("wrote prices.json + stations.json to", ", ".join(str(t) for t in targets))
+        if brand_prices:
+            (t / "brand_prices.json").write_text(payload_brand)
+    print("wrote prices.json + stations.json + brand_prices.json to",
+          ", ".join(str(t) for t in targets))
 
 
 if __name__ == "__main__":

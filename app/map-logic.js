@@ -378,9 +378,31 @@ function openSheet(s) {
     goBtn.onclick = null;
   }
   sheet.classList.add("open");
+  // Block GSAP from treating the browser-synthesised mousedown/mouseup that
+  // follows this touch-open (fires ~100-300ms later, lands on the sheet) as a
+  // drag start.  The flag is cleared once the CSS transition finishes.
+  _sheetJustOpened = true;
+  sheet.addEventListener("transitionend", () => { _sheetJustOpened = false; }, { once: true });
   // shareable URL: copying the address bar now links straight to this station
   history.replaceState(null, "", `?station=${encodeURIComponent(s.id)}`);
 }
+
+// Instant (non-animated) sheet close — used for outside taps, filter changes, etc.
+// Kills any running GSAP animation and clears GSAP's inline transform so the
+// CSS class can control visibility again (without this, GSAP's inline
+// translateY(0px) would override the CSS hide transform after the class is removed).
+function closeSheet() {
+  if (!sheet.classList.contains("open")) return;
+  gsap.killTweensOf(sheet);
+  gsap.set(sheet, { clearProps: "transform" });
+  sheet.style.transition = "";
+  sheet.classList.remove("open");
+  _sheetDragStarted = false;
+  selectedId = null;
+  history.replaceState(null, "", location.pathname);
+  stationMarkers.forEach(m => m.getElement().classList.remove("selected"));
+}
+
 // Close the sheet when the user taps blank map space.
 //
 // We do NOT use map.on("click") for this because MapLibre synthesises that
@@ -404,19 +426,17 @@ _mapEl.addEventListener("touchend", (e) => {
   const dy = Math.abs(e.changedTouches[0].clientY - origin.y);
   if (dx > 12 || dy > 12) return; // pan/zoom gesture, not a tap
   if (e.target.closest(".stpin, .citychip")) return; // tapped a marker or chip
-  if (!sheet.classList.contains("open")) return;
-  sheet.classList.remove("open"); selectedId = null;
-  history.replaceState(null, "", location.pathname);
-  stationMarkers.forEach(m => m.getElement().classList.remove("selected"));
+  closeSheet();
 }, { passive: true });
 
-// Desktop mouse click (non-touch) — still needed for desktop browsers
-map.on("click", () => {
-  if (sheet.classList.contains("open")) {
-    sheet.classList.remove("open"); selectedId = null;
-    history.replaceState(null, "", location.pathname);
-    stationMarkers.forEach(m => m.getElement().classList.remove("selected"));
-  }
+// Desktop (mouse) sheet-closing: DOM click events that originate inside the
+// map container bubble here.  Sheet button clicks start outside the container
+// and never reach this listener.  On mobile the touchend handler above covers
+// this; any synthesised DOM click that follows will be a no-op (sheet already
+// closed) so duplicate firing is harmless.
+_mapEl.addEventListener("click", (e) => {
+  if (e.target.closest(".stpin, .citychip")) return;
+  closeSheet();
 });
 
 /* Mobile keyboards overlay the page instead of resizing it, hiding the
@@ -699,7 +719,7 @@ function buildList() {
 }
 
 document.getElementById("listBtn").onclick = () => {
-  sheet.classList.remove("open");
+  closeSheet();
   buildList();
   listPanel.classList.add("open");
   gsap.from("#lRows .lrow", {
@@ -772,7 +792,7 @@ function refreshAll() {
   stationMarkers.forEach(m => m.remove());
   stationMarkers.clear();
   renderStations();
-  sheet.classList.remove("open");
+  closeSheet();
 }
 
 /* ---------- locate visitor on load ---------- */
@@ -982,16 +1002,46 @@ document.getElementById("cEff").oninput = computeCost;
 document.getElementById("cDist").oninput = computeCost;
 
 /* ---------- drag-to-dismiss bottom sheet ---------- */
+// True only while the user is performing a real downward drag on the sheet.
+// Button taps must NOT set this — onRelease must be a no-op for them.
+let _sheetDragStarted = false;
+// Set by openSheet() and cleared when the CSS open-transition ends.
+// Blocks GSAP from treating browser-synthesised mouse events (from the
+// station tap that opened the sheet) as a drag start.
+let _sheetJustOpened = false;
+
 Draggable.create(sheet, {
   type: "y",
   trigger: sheet,
   onPress(e) {
-    // Don't intercept taps on interactive elements — let them handle natively
-    if (e.target.closest("button, input, a, select")) { this.endDrag(e); return; }
+    // Ignore events during the post-open window: the browser synthesises
+    // mousedown/mouseup ~100-300ms after the station tap, which lands on
+    // the newly-opened sheet and would otherwise start an accidental drag.
+    if (_sheetJustOpened) return;
+    if (e.target.closest("button, input, a, select")) {
+      // Do NOT call endDrag() here.  endDrag() snapshots the element's
+      // current CSS transform (which may be mid-transition if the sheet
+      // is still sliding open) and liveSnap then freezes the sheet there,
+      // causing the "half-closed" visual.  Simply return; onRelease is
+      // guarded by _sheetDragStarted so it will reset to y=0 and bail out.
+      return;
+    }
+    _sheetDragStarted = true;
     sheet.style.transition = "none";
   },
-  liveSnap: { y: v => Math.max(0, v) }, // only drag downward
+  onDrag() {
+    // Prevent upward drag (only allow downward).
+    // Replaces liveSnap — liveSnap runs on endDrag/release and can mis-snap.
+    if (this.y < 0) gsap.set(sheet, { y: 0 });
+  },
   onRelease() {
+    if (!_sheetDragStarted) {
+      // A button tap or accidental GSAP tracking — snap back to 0 to clear
+      // any y delta GSAP may have recorded, then bail out.
+      gsap.set(sheet, { y: 0 });
+      return;
+    }
+    _sheetDragStarted = false;
     const drag = this;
     if (drag.y > 90) {
       gsap.to(sheet, {

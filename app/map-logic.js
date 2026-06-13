@@ -914,24 +914,13 @@ function _derivePrevFromHistory(hist) {
   return Object.keys(areas).length ? { areas } : null;
 }
 
+// Phase 1: map-critical data only → show map immediately
 Promise.all([
   fetch("data/prices.json").then(r => r.json()),
   fetch("data/stations.json").then(r => r.json()),
-  fetch("data/prices-prev.json").then(r => r.ok ? r.json() : null).catch(() => null),
-  fetch("data/brand_prices.json").then(r => r.ok ? r.json() : {}).catch(() => {}),
-  fetch("data/history.json").then(r => r.ok ? r.json() : null).catch(() => null),
-  fetch("data/adjustment.json").then(r => r.ok ? r.json() : null).catch(() => null),
-  fetch("data/insights.json").then(r => r.ok ? r.json() : {}).catch(() => {}),
-  loadReports(),
-]).then(([p, s, prev, bp, hist, adj, ins]) => {
-  prices = p; stations = s; brandPrices = bp || {};
-  priceHistory = hist;
-  insights = ins || {};
-  upcomingAdj = adj && adj.expires && new Date(adj.expires) > new Date() ? adj : null;
-  // use prices-prev.json if populated; fall back to history.json second-to-last week
-  pricesPrev = (prev?.areas && Object.keys(prev.areas).length > 0)
-    ? prev
-    : _derivePrevFromHistory(hist);
+]).then(([p, s]) => {
+  prices = p; stations = s;
+
   // (brand, town) -> station count: a unique pair lets us pass the waypoint
   // to Google Maps BY NAME (label shows the station) with no mismatch risk
   brandTownCount.clear();
@@ -947,8 +936,6 @@ Promise.all([
   buildFilters();
   buildCityMarkers();
   renderStations();
-  checkAlerts();
-  showAdjustmentBanner();
 
   /* deep links: /?station=<id> opens a station sheet, /?area=<key> flies to an
      area, /?fuel=<key> pre-selects the fuel (SEO pages + shared URLs) */
@@ -997,6 +984,28 @@ Promise.all([
     renderStations();
     researchBtn.classList.remove("show");
   };
+
+  // Phase 2: non-critical data → load after map is visible
+  Promise.all([
+    fetch("data/prices-prev.json").then(r => r.ok ? r.json() : null).catch(() => null),
+    fetch("data/brand_prices.json").then(r => r.ok ? r.json() : {}).catch(() => {}),
+    fetch("data/history.json").then(r => r.ok ? r.json() : null).catch(() => null),
+    fetch("data/adjustment.json").then(r => r.ok ? r.json() : null).catch(() => null),
+    fetch("data/insights.json").then(r => r.ok ? r.json() : {}).catch(() => {}),
+    loadReports(),
+  ]).then(([prev, bp, hist, adj, ins]) => {
+    brandPrices = bp || {};
+    priceHistory = hist;
+    insights = ins || {};
+    upcomingAdj = adj && adj.expires && new Date(adj.expires) > new Date() ? adj : null;
+    // use prices-prev.json if populated; fall back to history.json second-to-last week
+    pricesPrev = (prev?.areas && Object.keys(prev.areas).length > 0)
+      ? prev
+      : _derivePrevFromHistory(hist);
+    checkAlerts();
+    showAdjustmentBanner();
+    renderStations(); // re-render to add price-change indicators now that pricesPrev is loaded
+  }).catch(console.error);
 });
 
 /* ---------- area search (Nominatim + AI natural-language, PH only) ---------- */

@@ -1,8 +1,6 @@
 import { icon } from "./icons";
 import { track } from "@vercel/analytics";
 import { gsap } from "gsap";
-import { Draggable } from "gsap/Draggable";
-gsap.registerPlugin(Draggable);
 
 // analytics must never break the app
 const safeTrack = (name, props) => { try { track(name, props); } catch (e) {} };
@@ -378,11 +376,6 @@ function openSheet(s) {
     goBtn.onclick = null;
   }
   sheet.classList.add("open");
-  // Block GSAP from treating the browser-synthesised mousedown/mouseup that
-  // follows this touch-open (fires ~100-300ms later, lands on the sheet) as a
-  // drag start.  The flag is cleared once the CSS transition finishes.
-  _sheetJustOpened = true;
-  sheet.addEventListener("transitionend", () => { _sheetJustOpened = false; }, { once: true });
   // shareable URL: copying the address bar now links straight to this station
   history.replaceState(null, "", `?station=${encodeURIComponent(s.id)}`);
 }
@@ -393,11 +386,13 @@ function openSheet(s) {
 // translateY(0px) would override the CSS hide transform after the class is removed).
 function closeSheet() {
   if (!sheet.classList.contains("open")) return;
-  gsap.killTweensOf(sheet);
-  gsap.set(sheet, { clearProps: "transform" });
+  _sheetDragTouchY = null;
+  // Snap out of any mid-drag position instantly, then let CSS transition close.
+  sheet.style.transition = "none";
+  sheet.style.transform = "";
+  void sheet.offsetHeight; // force reflow so "none" takes effect before removal
   sheet.style.transition = "";
   sheet.classList.remove("open");
-  _sheetDragStarted = false;
   selectedId = null;
   history.replaceState(null, "", location.pathname);
   stationMarkers.forEach(m => m.getElement().classList.remove("selected"));
@@ -1002,66 +997,54 @@ document.getElementById("cEff").oninput = computeCost;
 document.getElementById("cDist").oninput = computeCost;
 
 /* ---------- drag-to-dismiss bottom sheet ---------- */
-// True only while the user is performing a real downward drag on the sheet.
-// Button taps must NOT set this — onRelease must be a no-op for them.
-let _sheetDragStarted = false;
-// Set by openSheet() and cleared when the CSS open-transition ends.
-// Blocks GSAP from treating browser-synthesised mouse events (from the
-// station tap that opened the sheet) as a drag start.
-let _sheetJustOpened = false;
+/* ---------- drag-to-dismiss bottom sheet (native touch — no GSAP) ----------
+   Root cause of all previous GSAP issues: Draggable.create() was called while
+   the sheet had CSS transform:translateY(110%), making GSAP's y=0 == hidden.
+   Every gsap.set(sheet,{y:0}) call therefore hid the sheet instead of keeping
+   it open.  Native touch events have no coordinate-system ambiguity. */
 
-Draggable.create(sheet, {
-  type: "y",
-  trigger: sheet,
-  onPress(e) {
-    // Ignore events during the post-open window: the browser synthesises
-    // mousedown/mouseup ~100-300ms after the station tap, which lands on
-    // the newly-opened sheet and would otherwise start an accidental drag.
-    if (_sheetJustOpened) return;
-    if (e.target.closest("button, input, a, select")) {
-      // Do NOT call endDrag() here.  endDrag() snapshots the element's
-      // current CSS transform (which may be mid-transition if the sheet
-      // is still sliding open) and liveSnap then freezes the sheet there,
-      // causing the "half-closed" visual.  Simply return; onRelease is
-      // guarded by _sheetDragStarted so it will reset to y=0 and bail out.
-      return;
-    }
-    _sheetDragStarted = true;
-    sheet.style.transition = "none";
-  },
-  onDrag() {
-    // Prevent upward drag (only allow downward).
-    // Replaces liveSnap — liveSnap runs on endDrag/release and can mis-snap.
-    if (this.y < 0) gsap.set(sheet, { y: 0 });
-  },
-  onRelease() {
-    if (!_sheetDragStarted) {
-      // A button tap or accidental GSAP tracking — snap back to 0 to clear
-      // any y delta GSAP may have recorded, then bail out.
-      gsap.set(sheet, { y: 0 });
-      return;
-    }
-    _sheetDragStarted = false;
-    const drag = this;
-    if (drag.y > 90) {
-      gsap.to(sheet, {
-        y: sheet.offsetHeight + 40, duration: 0.22, ease: "power2.in",
-        onComplete() {
-          sheet.classList.remove("open");
-          selectedId = null;
-          stationMarkers.forEach(m => m.getElement().classList.remove("selected"));
-          history.replaceState(null, "", location.pathname);
-          gsap.set(sheet, { clearProps: "transform" });
-          sheet.style.transition = "";
-        },
-      });
-    } else {
-      gsap.to(sheet, {
-        y: 0, duration: 0.25, ease: "power2.out",
-        onComplete() { gsap.set(sheet, { clearProps: "transform" }); sheet.style.transition = ""; },
-      });
-    }
-  },
+let _sheetDragTouchY = null; // clientY of the touch that started a drag
+
+sheet.addEventListener("touchstart", (e) => {
+  // Don't track touches that start on interactive elements
+  if (e.target.closest("button, input, a, select")) return;
+  _sheetDragTouchY = e.touches[0].clientY;
+  sheet.style.transition = "none";
+}, { passive: true });
+
+sheet.addEventListener("touchmove", (e) => {
+  if (_sheetDragTouchY === null) return;
+  const dy = e.touches[0].clientY - _sheetDragTouchY;
+  if (dy <= 0) return; // only allow downward drag
+  sheet.style.transform = `translateY(${dy}px)`;
+}, { passive: true });
+
+sheet.addEventListener("touchend", (e) => {
+  if (_sheetDragTouchY === null) return;
+  const dy = e.changedTouches[0].clientY - _sheetDragTouchY;
+  _sheetDragTouchY = null;
+  if (dy > 90) {
+    // Fling off-screen then close
+    const h = sheet.offsetHeight;
+    sheet.style.transition = "transform 0.22s cubic-bezier(0.4,0,1,1)";
+    sheet.style.transform = `translateY(${h + 40}px)`;
+    sheet.addEventListener("transitionend", () => {
+      sheet.style.transition = "";
+      sheet.style.transform = "";
+      sheet.classList.remove("open");
+      selectedId = null;
+      history.replaceState(null, "", location.pathname);
+      stationMarkers.forEach(m => m.getElement().classList.remove("selected"));
+    }, { once: true });
+  } else {
+    // Snap back to top
+    sheet.style.transition = "transform 0.25s cubic-bezier(0,0,0.2,1)";
+    sheet.style.transform = "translateY(0)";
+    sheet.addEventListener("transitionend", () => {
+      sheet.style.transition = "";
+      sheet.style.transform = "";
+    }, { once: true });
+  }
 });
 
 /* ---------- stations along a route (OSRM) ---------- */

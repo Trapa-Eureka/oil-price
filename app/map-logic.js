@@ -48,6 +48,8 @@ const CITY_ZOOM_SPLIT = 13;
 let prices, stations, reports = {}, fuel = "DIESEL";
 let brandFilter = null;        // "SHELL" etc. or null = all
 let amenH24 = false;           // 24/7 stations only
+let amenWash = false;          // carwash stations only
+let amenShop = false;          // convenience store stations only
 let routeSet = null;           // Set of station ids along the active route
 let routeDest = null;          // { lat, lng, label } of the active route's destination
 let routeFrom = null;          // [lng, lat] origin used for the route
@@ -69,7 +71,10 @@ function waypointFor(s) {
 }
 
 function stationOk(s) {
-  return (!brandFilter || s.brand === brandFilter) && (!amenH24 || s.h24);
+  return (!brandFilter || s.brand === brandFilter)
+    && (!amenH24  || s.h24)
+    && (!amenWash || s.wash)
+    && (!amenShop || s.shop);
 }
 let cityMarkers = [], stationMarkers = new Map(), selectedId = null;
 // area chip clicked: show that area's stations even below the zoom threshold,
@@ -78,9 +83,18 @@ let focusArea = null;
 
 /* favorites + alerts persist in localStorage */
 const favs = new Set(JSON.parse(localStorage.fw_favs || "[]"));
-const alerts = JSON.parse(localStorage.fw_alerts || "{}"); // id -> {fuel, target}
+const alerts = JSON.parse(localStorage.fw_alerts || "{}"); // id -> { fuelKey: target }
+// migrate old format: { fuel, target } → { [fuel]: target }
+for (const id in alerts) {
+  const a = alerts[id];
+  if (a && typeof a.fuel === "string" && typeof a.target === "number") {
+    alerts[id] = { [a.fuel]: a.target };
+  }
+}
+const areaAlerts = JSON.parse(localStorage.fw_area_alerts || "{}"); // areaKey -> { fuelKey: target }
 const saveFavs = () => localStorage.fw_favs = JSON.stringify([...favs]);
 const saveAlerts = () => localStorage.fw_alerts = JSON.stringify(alerts);
+const saveAreaAlerts = () => localStorage.fw_area_alerts = JSON.stringify(areaAlerts);
 
 function reportFor(stationId, fuelKey) {
   return (reports[stationId] || {})[fuelKey] || null;
@@ -273,6 +287,7 @@ function buildCityMarkers() {
         focusArea = null;
         map.flyTo({ center: [a.lon, a.lat], zoom: 14 });
       }
+      syncAreaAlertBtn();
     };
     cityMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([a.lon, a.lat]).addTo(map));
   }
@@ -433,8 +448,9 @@ function openSheet(s) {
   document.getElementById("favIc").innerHTML =
     icon("heart", 21, { filled: favs.has(s.id), color: favs.has(s.id) ? "#ef4444" : undefined });
   document.getElementById("favLbl").textContent = favs.has(s.id) ? "Saved" : "Save";
-  const al = alerts[s.id];
-  document.getElementById("alertLbl").textContent = al ? `≤ ${fmt(al.target)}` : "Alert";
+  const stAlerts = alerts[s.id] || {};
+  const curTarget = stAlerts[fuel];
+  document.getElementById("alertLbl").textContent = curTarget ? `≤ ${fmt(curTarget)}` : "Alert";
   const goBtn = document.getElementById("goBtn");
   if (routeSet && routeDest) {
     goBtn.href = gmapsDir({
@@ -592,15 +608,15 @@ document.getElementById("favBtn").onclick = (ev) => {
   document.getElementById("favLbl").textContent = favs.has(s.id) ? "Saved" : "Save";
 };
 
-/* ---------- price alerts ---------- */
+/* ---------- price alerts (per-station, multi-fuel) ---------- */
 document.getElementById("alertBtn").onclick = () => {
   const f = document.getElementById("aform");
   const opening = !f.classList.contains("open");
   closeAllForms();
   if (opening) {
-    const al = alerts[selectedId];
-    document.getElementById("aprice").value = al ? al.target : "";
-    document.getElementById("aremove").style.display = al ? "" : "none";
+    const curTarget = (alerts[selectedId] || {})[fuel];
+    document.getElementById("aprice").value = curTarget ?? "";
+    document.getElementById("aremove").style.display = curTarget != null ? "" : "none";
     f.classList.add("open");
     document.getElementById("aprice").focus({ preventScroll: true });
   }
@@ -609,10 +625,13 @@ document.getElementById("acancel").onclick = () => {
   document.getElementById("aprice").value = "";
 };
 document.getElementById("aremove").onclick = () => {
-  const removed = alerts[selectedId];
-  delete alerts[selectedId];
+  const stAlerts = alerts[selectedId] || {};
+  const removed = stAlerts[fuel];
+  delete stAlerts[fuel];
+  if (Object.keys(stAlerts).length === 0) delete alerts[selectedId];
+  else alerts[selectedId] = stAlerts;
   saveAlerts();
-  if (removed) disablePushAlert(selectedId, removed.fuel);
+  if (removed != null) disablePushAlert(selectedId, fuel);
   document.getElementById("aform").classList.remove("open");
   document.getElementById("alertLbl").textContent = "Alert";
   toast("Alert removed");
@@ -657,7 +676,8 @@ async function disablePushAlert(stationId, fuelKey) {
 document.getElementById("asubmit").onclick = () => {
   const target = parseFloat(document.getElementById("aprice").value);
   if (!(target >= 30 && target <= 250)) { toast("Enter a target between ₱30 and ₱250"); return; }
-  alerts[selectedId] = { fuel, target };
+  if (!alerts[selectedId]) alerts[selectedId] = {};
+  alerts[selectedId][fuel] = target;
   saveAlerts();
   document.getElementById("aform").classList.remove("open");
   document.getElementById("alertLbl").textContent = `≤ ${fmt(target)}`;
@@ -669,18 +689,39 @@ document.getElementById("asubmit").onclick = () => {
 
 function checkAlerts() {
   const hits = [];
+  // station-level multi-fuel alerts
   for (const id in alerts) {
     const s = stations.find(x => x.id === id);
     if (!s) continue;
-    const { fuel: f, target } = alerts[id];
-    const rep = reportFor(id, f);
-    const pr = priceFor(s, f);
-    const p = rep ? rep.price : (pr ? pr.range[0] : null);
-    if (p != null && p <= target) hits.push({ s, p, f, target });
+    const fuelTargets = alerts[id] || {};
+    for (const f in fuelTargets) {
+      const target = fuelTargets[f];
+      const rep = reportFor(id, f);
+      const pr = priceFor(s, f);
+      const p = rep ? rep.price : (pr ? pr.range[0] : null);
+      if (p != null && p <= target) hits.push({ label: s.name, p, f, target });
+    }
+  }
+  // area-level alerts
+  for (const areaKey in areaAlerts) {
+    const fuelTargets = areaAlerts[areaKey] || {};
+    const areaStations = stations.filter(s => s.area === areaKey || s.tarea === areaKey);
+    for (const f in fuelTargets) {
+      const target = fuelTargets[f];
+      const prices = areaStations.map(s => {
+        const rep = reportFor(s.id, f);
+        const pr = priceFor(s, f);
+        return rep ? rep.price : (pr ? pr.range[0] : null);
+      }).filter(p => p != null);
+      if (!prices.length) continue;
+      const minPrice = Math.min(...prices);
+      const areaLabel = areaKey.split("|")[0];
+      if (minPrice <= target) hits.push({ label: `${areaLabel} area`, p: minPrice, f, target });
+    }
   }
   if (hits.length) {
     const h = hits[0];
-    toast(`${h.s.name}: ${FUELS.find(x => x.key === h.f).label} ${fmt(h.p)} ≤ ${fmt(h.target)}`
+    toast(`${h.label}: ${FUELS.find(x => x.key === h.f).label} ${fmt(h.p)} ≤ ${fmt(h.target)}`
       + (hits.length > 1 ? ` (+${hits.length - 1} more)` : ""));
   }
 }
@@ -816,6 +857,69 @@ document.getElementById("listBtn").onclick = () => {
   });
 };
 document.getElementById("lClose").onclick = () => listPanel.classList.remove("open");
+
+function syncAreaAlertBtn() {
+  const btn = document.getElementById("lAreaAlertBtn");
+  if (btn) btn.style.display = focusArea ? "" : "none";
+}
+
+/* ---------- area price alert ---------- */
+(function () {
+  const areaAlertBtn = document.getElementById("lAreaAlertBtn");
+  const areaAlertForm = document.getElementById("lAreaAlertForm");
+  if (!areaAlertBtn || !areaAlertForm) return;
+
+  areaAlertBtn.onclick = (e) => {
+    e.stopPropagation();
+    const isOpen = areaAlertForm.classList.contains("open");
+    areaAlertForm.classList.toggle("open", !isOpen);
+    if (!isOpen && focusArea) {
+      const curTarget = (areaAlerts[focusArea] || {})[fuel];
+      document.getElementById("lAreaPrice").value = curTarget ?? "";
+      document.getElementById("lAreaRemove").style.display = curTarget != null ? "" : "none";
+      document.getElementById("lAreaPrice").focus({ preventScroll: true });
+    }
+  };
+  document.getElementById("lAreaCancel").onclick = () => {
+    areaAlertForm.classList.remove("open");
+  };
+  document.getElementById("lAreaRemove").onclick = () => {
+    if (!focusArea) return;
+    const aFuels = areaAlerts[focusArea] || {};
+    delete aFuels[fuel];
+    if (Object.keys(aFuels).length === 0) delete areaAlerts[focusArea];
+    else areaAlerts[focusArea] = aFuels;
+    saveAreaAlerts();
+    areaAlertForm.classList.remove("open");
+    const areaLabel = focusArea.split("|")[0];
+    toast(`Area alert removed for ${areaLabel}`);
+  };
+  document.getElementById("lAreaSubmit").onclick = () => {
+    if (!focusArea) return;
+    const target = parseFloat(document.getElementById("lAreaPrice").value);
+    if (!(target >= 30 && target <= 250)) { toast("Enter a target between ₱30 and ₱250"); return; }
+    if (!areaAlerts[focusArea]) areaAlerts[focusArea] = {};
+    areaAlerts[focusArea][fuel] = target;
+    saveAreaAlerts();
+    areaAlertForm.classList.remove("open");
+    const areaLabel = focusArea.split("|")[0];
+    toast(`Area alert set: ${FUELS.find(f => f.key === fuel).label} at or below ${fmt(target)} in ${areaLabel}`);
+  };
+})();
+
+/* ---------- share station ---------- */
+document.getElementById("shareBtn").onclick = () => {
+  const url = location.href;
+  const name = document.getElementById("shName").textContent;
+  if (navigator.share) {
+    navigator.share({ title: name, url }).catch(() => {});
+  } else {
+    navigator.clipboard?.writeText(url).then(() => toast("Link copied!")).catch(() => {
+      toast("Copy the URL from your browser's address bar");
+    });
+  }
+};
+
 (function () {
   const btn = document.getElementById("lSortBtn");
   const menu = document.getElementById("lSortMenu");
@@ -889,6 +993,18 @@ function buildFilters() {
   hchip.textContent = "24/7";
   hchip.onclick = () => { amenH24 = !amenH24; buildFilters(); refreshAll(); };
   box.appendChild(hchip);
+  // carwash chip
+  const wchip = document.createElement("div");
+  wchip.className = "fchip" + (amenWash ? " active" : "");
+  wchip.textContent = "Car Wash";
+  wchip.onclick = () => { amenWash = !amenWash; buildFilters(); refreshAll(); };
+  box.appendChild(wchip);
+  // convenience store chip
+  const schip = document.createElement("div");
+  schip.className = "fchip" + (amenShop ? " active" : "");
+  schip.textContent = "Shop";
+  schip.onclick = () => { amenShop = !amenShop; buildFilters(); refreshAll(); };
+  box.appendChild(schip);
 }
 document.addEventListener("click", () =>
   document.getElementById("brandPop")?.classList.remove("show"));

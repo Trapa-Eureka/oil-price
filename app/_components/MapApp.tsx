@@ -16,6 +16,7 @@ import {
   RotateCw,
   Route,
   Search,
+  Share2,
   X,
 } from "lucide-react";
 import { initApp } from "../map-logic";
@@ -78,10 +79,19 @@ export default function MapApp() {
               <div className="lsort-item" data-val="dist-desc">Farthest</div>
             </div>
           </div>
+          <button className="close" id="lAreaAlertBtn" style={{ display: "none", width: "auto", padding: "0 10px" }} title="Alert for this area">
+            <Bell size={13} className="lic" />
+          </button>
           <button className="close" id="lFavToggle" style={{ width: "auto", padding: "0 12px" }}>
             <Heart size={13} className="lic" /> Favorites
           </button>
           <button className="close" id="lClose"><X size={14} className="lic" /></button>
+        </div>
+        <div className="rform" id="lAreaAlertForm" style={{ margin: "0 20px 10px", display: "none" }}>
+          <input id="lAreaPrice" type="number" step="0.01" min="30" max="250" placeholder="Area avg at or below (₱/L)" />
+          <button className="submit" id="lAreaSubmit">Set</button>
+          <button className="cancel" id="lAreaRemove" style={{ display: "none" }}>Remove</button>
+          <button className="cancel" id="lAreaCancel"><X size={14} className="lic" /></button>
         </div>
         <div className="rows" id="lRows"></div>
       </div>
@@ -109,6 +119,7 @@ export default function MapApp() {
           <button className="act" id="alertBtn"><span className="ic"><Bell size={21} /></span><span id="alertLbl">Alert</span></button>
           <button className="act" id="reportBtn"><span className="ic"><MessageCircle size={21} /></span>Report</button>
           <button className="act" id="costBtn"><span className="ic"><Calculator size={21} /></span>Cost</button>
+          <button className="act" id="shareBtn"><span className="ic"><Share2 size={21} /></span>Share</button>
           <a className="go" id="goBtn" target="_blank" rel="noopener"><Navigation size={16} className="lic" /> <span id="goLbl">Go</span></a>
         </div>
         <div className="rform" id="rform">

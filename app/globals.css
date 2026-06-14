@@ -367,6 +367,18 @@
   background: #f3f4f6; color: var(--ink); cursor: pointer;
   display: inline-flex; align-items: center;
 }
+/* destination autocomplete suggestions (Photon POI/building/area search) */
+.routepanel .rp-suggest {
+  margin-top: 8px; max-height: 264px; overflow-y: auto;
+  border-top: 1px solid #f3f4f6; padding-top: 4px;
+}
+.routepanel .rp-suggest .ritem {
+  padding: 9px 8px; cursor: pointer; border-radius: 8px;
+}
+.routepanel .rp-suggest .ritem:hover { background: #f9fafb; }
+.routepanel .rp-suggest .ritem > div:first-child { font-size: 14px; color: var(--ink); }
+.routepanel .rp-suggest .ritem .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
 /* cheapest stations along route */
 #routeResults { margin-top: 8px; border-top: 1px solid #f3f4f6; padding-top: 6px; }
 .rp-rhdr { font-size: 11px; font-weight: 700; color: var(--sub); text-transform: uppercase;

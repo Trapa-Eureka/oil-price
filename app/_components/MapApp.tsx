@@ -65,6 +65,7 @@ export default function MapApp() {
              style={{ display: "none" }}><Navigation size={14} className="lic" /> Navigate</a>
           <button className="cancel" id="routeClose"><X size={14} className="lic" /></button>
         </div>
+        <div className="rp-suggest" id="routeSuggest" style={{ display: "none" }}></div>
         <div id="routeResults" style={{ display: "none" }}></div>
       </div>
 

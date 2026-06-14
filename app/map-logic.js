@@ -1582,6 +1582,7 @@ function clearRoute() {
   routeSet = null;
   routeDest = null;
   routeFrom = null;
+  hideRouteSuggest();
   document.getElementById("routeNav").style.display = "none";
   const rr = document.getElementById("routeResults");
   if (rr) { rr.style.display = "none"; rr.innerHTML = ""; }
@@ -1662,6 +1663,7 @@ async function geocodeDest(q, { noBias = false } = {}) {
 }
 
 async function runRoute() {
+  hideRouteSuggest();
   const q = document.getElementById("routeTo").value.trim();
   if (q.length < 2) return;
   toast("Finding route…");
@@ -1819,7 +1821,58 @@ map.on("click", e => {
   runRouteTo([lng, lat], "Dropped pin");
 });
 document.getElementById("routeTo").addEventListener("keydown", e => {
-  if (e.key === "Enter") runRoute();
+  if (e.key === "Enter") { hideRouteSuggest(); runRoute(); }
+});
+
+/* ---------- destination autocomplete (Photon: strong on POIs, buildings,
+   resorts, barangays) — mirrors the main search box, scoped to the route panel.
+   Picking a suggestion routes straight to that exact coordinate. */
+const routeToInput = document.getElementById("routeTo");
+const routeSuggest = document.getElementById("routeSuggest");
+let routeSuggestTimer = null;
+
+function hideRouteSuggest() {
+  if (routeSuggest) { routeSuggest.style.display = "none"; routeSuggest.innerHTML = ""; }
+}
+
+routeToInput.addEventListener("input", () => {
+  clearTimeout(routeSuggestTimer);
+  const q = routeToInput.value.trim();
+  // skip while empty/too short, or when the field holds a dropped-pin label
+  if (q.length < 2 || q.startsWith("Dropped pin")) { hideRouteSuggest(); return; }
+  routeSuggestTimer = setTimeout(async () => {
+    try {
+      const c = map.getCenter();
+      const r = await fetch(
+        `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6` +
+        `&lat=${c.lat}&lon=${c.lng}&lang=en`);
+      const data = await r.json();
+      const feats = (data.features || []).filter(f =>
+        (f.properties?.countrycode || "").toUpperCase() === "PH");
+      routeSuggest.innerHTML = "";
+      if (!feats.length) { hideRouteSuggest(); return; }
+      for (const f of feats) {
+        const p = f.properties || {};
+        const name = p.name || p.street || p.city || q;
+        const sub = [p.street && p.street !== name ? p.street : null, p.city, p.state]
+          .filter(Boolean).join(", ");
+        const el = document.createElement("div");
+        el.className = "ritem";
+        el.innerHTML = `<div>${esc(name)}</div>` + (sub ? `<div class="sub">${esc(sub)}</div>` : "");
+        el.onclick = () => {
+          routeToInput.value = name;
+          hideRouteSuggest();
+          safeTrack("route_suggest_select");
+          runRouteTo(f.geometry.coordinates, name); // [lng, lat]
+        };
+        routeSuggest.appendChild(el);
+      }
+      routeSuggest.style.display = "";
+    } catch (e) { hideRouteSuggest(); }
+  }, 350);
+});
+document.addEventListener("click", e => {
+  if (!e.target.closest("#routePanel")) hideRouteSuggest();
 });
 
   // debug/test handle: exposes closure state without leaking globals in use

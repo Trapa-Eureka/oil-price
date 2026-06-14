@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { FUELS, fmtP, fuelByRankSlug, getRanking, loadAreas, rankSlug } from "@/lib/seo";
+import { FUELS, REGIONS, fmtP, fuelByRankSlug, getRanking, loadAreas, rankSlug } from "@/lib/seo";
 
 export const dynamicParams = false;
 
@@ -77,6 +77,19 @@ export default async function CheapestPage({ params }: { params: Params }) {
           {priciest.map(({ area, lo }) => (
             <li key={area.slug}>
               <Link href={`/${f.slug}/${area.slug}`}>{area.city}, {area.province}</Link> — from {fmtP(lo)}
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section>
+        <h2>By region</h2>
+        <ul className="seo-links">
+          {REGIONS.map((r) => (
+            <li key={r.slug}>
+              <Link href={`/cheapest/${rankSlug(f)}/${r.slug}`}>
+                Cheapest {f.label} in {r.label}
+              </Link>
             </li>
           ))}
         </ul>

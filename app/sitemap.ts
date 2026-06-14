@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { FUELS, loadAreas, rankSlug } from "@/lib/seo";
+import { FUELS, REGIONS, loadAreas, rankSlug } from "@/lib/seo";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const { areas } = await loadAreas();
@@ -14,6 +14,24 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.9,
     })),
   ];
+  // regional ranking pages
+  for (const f of FUELS) {
+    for (const r of REGIONS) {
+      const hasData = areas.some(
+        (a) => (r.keys as readonly string[]).includes(a.region) && a.products[f.key]?.overall,
+      );
+      if (hasData) {
+        entries.push({
+          url: `${base}/cheapest/${rankSlug(f)}/${r.slug}`,
+          changeFrequency: "weekly" as const,
+          priority: 0.8,
+        });
+      }
+    }
+  }
+
+  // area × fuel pages + history pages
+  const historyAdded = new Set<string>();
   for (const f of FUELS) {
     for (const a of areas) {
       if (a.products[f.key]?.overall) {
@@ -23,6 +41,16 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
           priority: f.key === "DIESEL" ? 0.8 : 0.6,
         });
       }
+    }
+  }
+  for (const a of areas) {
+    if (!historyAdded.has(a.slug)) {
+      entries.push({
+        url: `${base}/history/${a.slug}`,
+        changeFrequency: "weekly" as const,
+        priority: 0.5,
+      });
+      historyAdded.add(a.slug);
     }
   }
   return entries;

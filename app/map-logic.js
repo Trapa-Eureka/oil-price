@@ -46,6 +46,7 @@ const logoHtml = (st, size) => {
 const esc = s => String(s ?? "").replace(/[&<>"']/g,
   c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const CITY_ZOOM_SPLIT = 13;
+const CLUSTER_ZOOM = 14.5; // below this zoom, show cluster bubbles instead of individual DOM pins
 
 let prices, stations, reports = {}, fuel = "DIESEL";
 let brandFilter = null;        // "SHELL" etc. or null = all
@@ -79,6 +80,7 @@ function stationOk(s) {
     && (!amenShop || s.shop);
 }
 let cityMarkers = [], stationMarkers = new Map(), selectedId = null;
+let clusterReady = false;
 // area chip clicked: show that area's stations even below the zoom threshold,
 // so the chip's station count always matches what appears on screen
 let focusArea = null;
@@ -258,6 +260,81 @@ function showAdjustmentBanner() {
   };
 }
 
+/* ---------- cluster layers (MapLibre native clustering at zoom 13–14.5) ---------- */
+function setupClusterLayers() {
+  try {
+    map.addSource("stns-cluster", {
+      type: "geojson",
+      cluster: true,
+      clusterMaxZoom: 14,
+      clusterRadius: 50,
+      data: { type: "FeatureCollection", features: [] },
+    });
+    map.addLayer({
+      id: "clusters", type: "circle", source: "stns-cluster",
+      filter: ["has", "point_count"],
+      layout: { visibility: "none" },
+      paint: {
+        "circle-color": ["step", ["coalesce", ["get", "point_count"], 0],
+          "#64748b", 10, "#3b82f6", 50, "#1d4ed8"],
+        "circle-radius": ["step", ["coalesce", ["get", "point_count"], 0], 18, 10, 24, 50, 30],
+        "circle-stroke-width": 2,
+        "circle-stroke-color": "#fff",
+        "circle-opacity": 0.9,
+      },
+    });
+    map.addLayer({
+      id: "cluster-count", type: "symbol", source: "stns-cluster",
+      filter: ["has", "point_count"],
+      layout: {
+        "text-field": "{point_count_abbreviated}",
+        "text-size": 13,
+        "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
+        visibility: "none",
+      },
+      paint: { "text-color": "#fff" },
+    });
+    map.addLayer({
+      id: "unclustered-dot", type: "circle", source: "stns-cluster",
+      filter: ["!", ["has", "point_count"]],
+      layout: { visibility: "none" },
+      paint: {
+        "circle-color": "#64748b",
+        "circle-radius": 6,
+        "circle-stroke-width": 1.5,
+        "circle-stroke-color": "#fff",
+      },
+    });
+
+    map.on("click", "clusters", async (e) => {
+      const feats = map.queryRenderedFeatures(e.point, { layers: ["clusters"] });
+      if (!feats.length) return;
+      try {
+        const zoom = await map.getSource("stns-cluster")
+          .getClusterExpansionZoom(feats[0].properties.cluster_id);
+        map.easeTo({ center: feats[0].geometry.coordinates, zoom });
+      } catch (_) {}
+      e.originalEvent.stopPropagation();
+    });
+    map.on("click", "unclustered-dot", (e) => {
+      const sid = e.features[0].properties.id;
+      const s = stations.find(x => x.id === sid);
+      if (!s) return;
+      map.flyTo({ center: [s.lon, s.lat], zoom: CLUSTER_ZOOM + 0.5 });
+      map.once("moveend", () => { renderStations(); openSheet(s); });
+      e.originalEvent.stopPropagation();
+    });
+    map.on("mouseenter", "clusters", () => { map.getCanvas().style.cursor = "pointer"; });
+    map.on("mouseleave", "clusters", () => { map.getCanvas().style.cursor = ""; });
+    map.on("mouseenter", "unclustered-dot", () => { map.getCanvas().style.cursor = "pointer"; });
+    map.on("mouseleave", "unclustered-dot", () => { map.getCanvas().style.cursor = ""; });
+
+    clusterReady = true;
+  } catch (err) {
+    console.warn("Cluster layer setup failed:", err);
+  }
+}
+
 /* ---------- markers ---------- */
 function buildCityMarkers() {
   cityMarkers.forEach(m => m.remove());
@@ -302,6 +379,11 @@ function renderStations() {
   if (!showStations) {
     stationMarkers.forEach(m => m.remove());
     stationMarkers.clear();
+    if (clusterReady) {
+      map.setLayoutProperty("clusters", "visibility", "none");
+      map.setLayoutProperty("cluster-count", "visibility", "none");
+      map.setLayoutProperty("unclustered-dot", "visibility", "none");
+    }
     return;
   }
   const b = map.getBounds();
@@ -314,6 +396,38 @@ function renderStations() {
     visible = visible.filter(s => s.tarea === focusArea);
   }
   visible = visible.filter(stationOk);
+
+  // cluster mode: zoom 13–14.5, no focusArea, no routeSet
+  const useCluster = clusterReady && z < CLUSTER_ZOOM && !focusArea && !routeSet;
+  if (useCluster) {
+    try {
+      stationMarkers.forEach(m => m.remove());
+      stationMarkers.clear();
+      map.getSource("stns-cluster").setData({
+        type: "FeatureCollection",
+        features: visible.map(s => ({
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [s.lon, s.lat] },
+          properties: { id: s.id },
+        })),
+      });
+      map.setLayoutProperty("clusters", "visibility", "visible");
+      map.setLayoutProperty("cluster-count", "visibility", "visible");
+      map.setLayoutProperty("unclustered-dot", "visibility", "visible");
+      return;
+    } catch (err) {
+      clusterReady = false;
+      console.warn("Cluster render failed, falling back to DOM markers:", err);
+    }
+  }
+
+  // DOM marker mode: zoom ≥ 14.5, or focusArea, or routeSet
+  if (clusterReady) {
+    map.setLayoutProperty("clusters", "visibility", "none");
+    map.setLayoutProperty("cluster-count", "visibility", "none");
+    map.setLayoutProperty("unclustered-dot", "visibility", "none");
+  }
+
   const vis = new Set();
   // color thresholds from visible min-prices
   const mins = visible.map(s => (priceFor(s, fuel) || {}).range?.[0]).filter(v => v != null).sort((a,b)=>a-b);
@@ -439,6 +553,7 @@ function openSheet(s) {
       const color = trend < -0.05 ? "#16a34a" : trend > 0.05 ? "#dc2626" : "#6b7280";
       const insightKey = `${s.area}:${fuel.toLowerCase()}`;
       const insightText = insights[insightKey] || "";
+      const areaSlug = pr?.area?.slug || "";
       sparkEl.innerHTML = `
         <svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="display:block">
           <polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>
@@ -451,7 +566,8 @@ function openSheet(s) {
           <span style="color:${color};font-weight:600">${trend >= 0 ? "▲" : "▼"}₱${Math.abs(trend).toFixed(2)} / ${vals.length}wk</span>
           <span>${weeks[weeks.length - 1]?.replace(/\d{4}/, "").trim() || ""}</span>
         </div>
-        ${insightText ? `<div class="sparkinsight">${esc(insightText)}</div>` : ""}`;
+        ${insightText ? `<div class="sparkinsight">${esc(insightText)}</div>` : ""}
+        ${areaSlug ? `<a class="spark-more" href="/history/${esc(areaSlug)}">Full price history →</a>` : ""}`;
       sparkEl.style.display = "";
     } else { sparkEl.style.display = "none"; }
   } else if (sparkEl) { sparkEl.style.display = "none"; }
@@ -1106,7 +1222,13 @@ Promise.all([
     `DOE weekly data · ${Object.keys(p.areas).length} areas · ${s.length.toLocaleString()} stations nationwide`;
   buildFilters();
   buildCityMarkers();
+  // always render immediately with DOM markers, then enable clustering when style is ready
   renderStations();
+  if (map.isStyleLoaded()) {
+    setupClusterLayers();
+  } else {
+    map.once("load", setupClusterLayers);
+  }
 
   /* deep links: /?station=<id> opens a station sheet, /?area=<key> flies to an
      area, /?fuel=<key> pre-selects the fuel (SEO pages + shared URLs) */

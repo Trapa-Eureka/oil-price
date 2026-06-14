@@ -12,10 +12,26 @@ export interface FuelDef {
 }
 
 export const FUELS: FuelDef[] = [
-  { slug: "diesel-price", key: "DIESEL", label: "Diesel", short: "Diesel" },
-  { slug: "gasoline-ron91-price", key: "RON 91", label: "Gasoline RON 91", short: "RON 91" },
-  { slug: "gasoline-ron95-price", key: "RON 95", label: "Gasoline RON 95", short: "RON 95" },
-  { slug: "gasoline-ron97-price", key: "RON 97", label: "Gasoline RON 97", short: "RON 97" },
+  { slug: "diesel-price",       key: "DIESEL",      label: "Diesel",          short: "Diesel" },
+  { slug: "diesel-plus-price",  key: "DIESEL PLUS", label: "Diesel Plus",     short: "Diesel+" },
+  { slug: "gasoline-ron91-price", key: "RON 91",    label: "Gasoline RON 91", short: "RON 91" },
+  { slug: "gasoline-ron95-price", key: "RON 95",    label: "Gasoline RON 95", short: "RON 95" },
+  { slug: "gasoline-ron97-price", key: "RON 97",    label: "Gasoline RON 97", short: "RON 97" },
+  { slug: "kerosene-price",     key: "KEROSENE",    label: "Kerosene",        short: "Kerosene" },
+];
+
+export interface RegionDef {
+  slug: string;
+  label: string;
+  keys: readonly string[];
+}
+
+export const REGIONS: RegionDef[] = [
+  { slug: "ncr",         label: "Metro Manila (NCR)", keys: ["NCR"] },
+  { slug: "north-luzon", label: "North Luzon",        keys: ["North Luzon"] },
+  { slug: "south-luzon", label: "South Luzon",        keys: ["South Luzon (IV-A)", "South Luzon (IV-B)", "South Luzon (V)"] },
+  { slug: "visayas",     label: "Visayas",            keys: ["Visayas"] },
+  { slug: "mindanao",    label: "Mindanao",           keys: ["Mindanao"] },
 ];
 
 export interface SeoArea {
@@ -96,6 +112,17 @@ export async function getRanking(fuelKey: string, n = 10) {
   return { cheapest: ranked.slice(0, n), priciest: ranked.slice(-5).reverse(), total: ranked.length };
 }
 
+export async function getRankingByRegion(fuelKey: string, regionSlug: string, n = 10) {
+  const region = REGIONS.find((r) => r.slug === regionSlug);
+  if (!region) return null;
+  const { areas } = await loadAreas();
+  const ranked = areas
+    .filter((a) => (region.keys as readonly string[]).includes(a.region) && a.products[fuelKey]?.overall)
+    .map((a) => ({ area: a, lo: a.products[fuelKey].overall![0] }))
+    .sort((x, y) => x.lo - y.lo);
+  return { cheapest: ranked.slice(0, n), priciest: ranked.slice(-5).reverse(), total: ranked.length, region };
+}
+
 /* ---- 12-week price history (public/data/history.json) ---- */
 let histCache: { weeks: string[]; areas: Record<string, Record<string, ([number, number] | null)[]>> } | null | undefined;
 
@@ -108,6 +135,24 @@ export async function loadHistory() {
     histCache = null;
   }
   return histCache;
+}
+
+export async function areaAllFuelsHistory(areaKey: string) {
+  const h = await loadHistory();
+  if (!h || !h.weeks?.length) return null;
+  const result: Record<string, { week: string; lo: number; hi: number }[]> = {};
+  for (const f of FUELS) {
+    const series = h.areas?.[areaKey]?.[f.key];
+    if (!series) continue;
+    const points = h.weeks
+      .map((week, i) => {
+        const v = series[i];
+        return v ? { week, lo: v[0], hi: v[1] } : null;
+      })
+      .filter((p): p is { week: string; lo: number; hi: number } => p !== null);
+    if (points.length >= 1) result[f.key] = points;
+  }
+  return Object.keys(result).length ? result : null;
 }
 
 export async function areaHistory(areaKey: string, fuelKey: string) {

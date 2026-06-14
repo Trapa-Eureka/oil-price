@@ -182,7 +182,13 @@
     border: none; background: #f3f4f6; border-radius: 999px;
     width: 30px; height: 30px; font-size: 14px; cursor: pointer; color: var(--ink);
   }
-  .listpanel .lhead #lFavToggle { margin-left: auto; font-weight: 600; }
+  .listpanel .lhead .lsort {
+    margin-left: auto; border: none; background: #f3f4f6; border-radius: 999px;
+    height: 30px; padding: 0 10px; font-size: 12px; font-weight: 600;
+    cursor: pointer; color: var(--ink); outline: none; appearance: none;
+    -webkit-appearance: none; min-width: 76px; text-align: center;
+  }
+  .listpanel .lhead #lFavToggle { font-weight: 600; }
   .listpanel .lhead #lFavToggle.on { background: var(--ink); color: #fff; }
   .listpanel .rows { overflow-y: auto; flex: 1; padding-bottom: env(safe-area-inset-bottom); }
   .lrow {

@@ -698,6 +698,15 @@ function effectivePrice(s) {
 
 let listFavMode = false;
 
+function stationDistKm(s) {
+  const ref = savedLoc || { lat: map.getCenter().lat, lng: map.getCenter().lng };
+  return kmBetween(s.lat, s.lon, ref.lat, ref.lng);
+}
+
+function fmtDist(d) {
+  return d < 10 ? `${d.toFixed(1)}km` : `${Math.round(d)}km`;
+}
+
 const rankSlug = f => f.slug.replace("gasoline-", "").replace("-price", "");
 
 function buildList() {
@@ -729,25 +738,34 @@ function buildList() {
         : stations.filter(s => s.lat > b.getSouth() && s.lat < b.getNorth() &&
                                s.lon > b.getWest() && s.lon < b.getEast());
     if (!listFavMode) pool = pool.filter(stationOk);
+    const sortMode = document.getElementById("lSort")?.value || "price-asc";
     const visible = pool
-      .map(s => ({ s, p: effectivePrice(s) }))
-      .sort((a, c) => (a.p ?? 1e9) - (c.p ?? 1e9))
+      .map(s => ({ s, p: effectivePrice(s), d: stationDistKm(s) }))
+      .sort((a, b) => {
+        if (sortMode === "price-asc")  return (a.p ?? 1e9) - (b.p ?? 1e9);
+        if (sortMode === "price-desc") return (b.p ?? -1e9) - (a.p ?? -1e9);
+        if (sortMode === "dist-asc")   return a.d - b.d;
+        if (sortMode === "dist-desc")  return b.d - a.d;
+        return (a.p ?? 1e9) - (b.p ?? 1e9);
+      })
       .slice(0, 100);
     if (listFavMode && !visible.length) {
       rows.innerHTML = `<div style="padding:30px 20px;color:var(--muted);font-size:14px;text-align:center">
         No favorites yet — tap Save on a station.</div>`;
     }
     document.getElementById("lCount").textContent = `${visible.length}`;
-    for (const { s, p } of visible) {
+    for (const { s, p, d } of visible) {
       const st = brandStyle(s.brand);
       const rep = reportFor(s.id, fuel);
       const area = prices.areas[s.area];
+      const locStr = esc(s.town || (area ? area.city + ", " + area.province : "—"));
+      const distStr = d != null ? ` · ${fmtDist(d)}` : "";
       const el = document.createElement("div");
       el.className = "lrow";
       el.innerHTML = `
         <div class="logo" style="background:${st.bg}">${logoHtml(st)}</div>
         <div><div class="nm">${esc(s.name)}</div>
-             <div class="sub">${esc(s.town || (area ? area.city + ", " + area.province : "—"))}</div></div>
+             <div class="sub">${locStr}${distStr}</div></div>
         <div class="pr"><div class="v">${p != null ? fmt(p) : "—"}</div>
              ${rep ? `<div class="tag">${icon("message-circle", 11)} ${rep.count} · ${agoText(rep.ts)}</div>` : ""}</div>`;
       el.onclick = () => {
@@ -797,6 +815,7 @@ document.getElementById("listBtn").onclick = () => {
   });
 };
 document.getElementById("lClose").onclick = () => listPanel.classList.remove("open");
+document.getElementById("lSort").onchange = () => buildList();
 document.getElementById("lFavToggle").onclick = () => {
   listFavMode = !listFavMode;
   buildList();

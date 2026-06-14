@@ -65,6 +65,12 @@ export default function MapApp() {
         <div className="lhead">
           <span className="ttl" id="lTitle">Stations in view</span>
           <span className="cnt" id="lCount"></span>
+          <select id="lSort" className="lsort">
+            <option value="price-asc">Cheapest</option>
+            <option value="price-desc">Priciest</option>
+            <option value="dist-asc">Nearest</option>
+            <option value="dist-desc">Farthest</option>
+          </select>
           <button className="close" id="lFavToggle" style={{ width: "auto", padding: "0 12px" }}>
             <Heart size={13} className="lic" /> Favorites
           </button>

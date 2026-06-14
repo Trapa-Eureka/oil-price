@@ -15,7 +15,8 @@ echo "=== weekly update $(date '+%Y-%m-%d %H:%M') ==="
 ./update_data.sh
 
 git add public/data/prices.json public/data/stations.json \
-        public/data/prices-prev.json public/data/history.json 2>/dev/null || true
+        public/data/prices-prev.json public/data/history.json \
+        public/data/insights.json 2>/dev/null || true
 if git diff --cached --quiet; then
   echo "No data changes this week."
   exit 0

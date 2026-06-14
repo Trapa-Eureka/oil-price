@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
 
   const { data, error, count } = await client
     .from("reports")
-    .select("id, station, fuel, price, photo_url, created_at", { count: "exact" })
+    .select("id, station, fuel, price, photo_url, status, created_at", { count: "exact" })
     .order("created_at", { ascending: false })
     .range(page * limit, page * limit + limit - 1);
 
@@ -44,6 +44,41 @@ export async function DELETE(req: NextRequest) {
   const { error } = await client.from("reports").delete().eq("id", id);
   if (error)
     return NextResponse.json({ error: error.message }, { status: 500 });
+
+  return NextResponse.json({ ok: true });
+}
+
+export async function PATCH(req: NextRequest) {
+  if (!verifySession(req))
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+
+  const client = db();
+  if (!client)
+    return NextResponse.json({ error: "db not configured" }, { status: 503 });
+
+  const body = await req.json().catch(() => null);
+  const id = body?.id ? parseInt(String(body.id), 10) : NaN;
+  const action = body?.action;
+
+  if (!Number.isInteger(id) || id <= 0 || !["approve", "reject"].includes(action))
+    return NextResponse.json({ error: "invalid" }, { status: 400 });
+
+  if (action === "reject") {
+    const { error } = await client.from("reports").delete().eq("id", id);
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  } else {
+    const { error } = await client.from("reports").update({ status: "approved" }).eq("id", id);
+    if (error) {
+      // column does not exist → guide the user to run the migration
+      if (error.code === "42703" || error.message?.includes("status")) {
+        return NextResponse.json({
+          error: "migration_required",
+          sql: "ALTER TABLE reports ADD COLUMN IF NOT EXISTS status TEXT DEFAULT NULL;",
+        }, { status: 422 });
+      }
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+  }
 
   return NextResponse.json({ ok: true });
 }

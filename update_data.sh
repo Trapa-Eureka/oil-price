@@ -16,4 +16,8 @@ fi
 
 echo "[$(date '+%Y-%m-%d %H:%M')] building web data"
 python3 pipeline/build_all.py
+
+echo "[$(date '+%Y-%m-%d %H:%M')] generating AI insights"
+python3 pipeline/gen_insights.py || echo "insights generation failed (non-fatal)"
+
 echo "[$(date '+%Y-%m-%d %H:%M')] done"

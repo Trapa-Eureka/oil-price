@@ -25,10 +25,12 @@ OUT = ROOT / "public" / "data" / "insights.json"
 PRICES = ROOT / "public" / "data" / "prices.json"
 
 FUEL_LABELS = {
-    "diesel": "Diesel",
-    "ron95": "Gasoline RON 95",
-    "ron91": "Gasoline RON 91",
-    "ron97": "Gasoline RON 97",
+    "DIESEL": "Diesel",
+    "RON 91": "Gasoline RON 91",
+    "RON 95": "Gasoline RON 95",
+    "RON 97": "Gasoline RON 97",
+    "DIESEL PLUS": "Diesel Plus",
+    "KEROSENE": "Kerosene",
 }
 
 
@@ -120,12 +122,13 @@ def main():
 
     tasks = []
     for area_key, area_data in hist.get("areas", {}).items():
-        area_name = area_key.replace("-", " ").title()
+        area_name = area_key  # preserve original casing (matches s.area in the UI)
         for fuel_key, entries in area_data.items():
             valid = [e for e in entries if e is not None]
             if len(valid) < 2:
                 continue
-            key = f"{area_key}:{fuel_key}"
+            # key must match UI: `${s.area}:${fuel.toLowerCase()}`
+            key = f"{area_key}:{fuel_key.lower()}"
             # Skip if data unchanged
             data_hash = hashlib.md5(json.dumps(entries).encode()).hexdigest()[:8]
             if existing.get(f"{key}:hash") == data_hash:

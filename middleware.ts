@@ -53,6 +53,7 @@ export function middleware(req: NextRequest, event: NextFetchEvent) {
           ua: ua.slice(0, 300),
           ...parseUa(ua),
           ip_hash: await sha24(ip),
+          created_at: new Date().toISOString(),
         };
         await fetch(`${url}/rest/v1/visits`, {
           method: "POST",

@@ -164,8 +164,11 @@ export default function MapApp() {
           </div>
           <div id="authErr" className="fuel-err"></div>
 
-          {/* Signup form */}
-          <div id="authSignup" style={{ display: "flex", flexDirection: "column", gap: 17 }}>
+          {/* Signup form — wrapped in <form> so the browser password manager
+              works and Chrome's "field not in a form" warning is gone. Buttons
+              are type="button" and onSubmit is prevented, so the existing
+              onclick/Enter-key handlers in fuel-log.js still drive submission. */}
+          <form id="authSignup" onSubmit={(e) => e.preventDefault()} style={{ display: "flex", flexDirection: "column", gap: 17 }}>
             <input id="suName" type="text" placeholder="Full name" className="fuel-input" autoComplete="name" />
             <input id="suEmail" type="email" placeholder="Email address" className="fuel-input" autoComplete="email" />
             <div className="pw-wrap">
@@ -177,22 +180,22 @@ export default function MapApp() {
               </div>
             </div>
             <input id="suConfirm" type="password" placeholder="Confirm password" className="fuel-input" autoComplete="new-password" />
-            <button className="fuel-btn" id="suSubmit">Create account</button>
-          </div>
+            <button type="button" className="fuel-btn" id="suSubmit">Create account</button>
+          </form>
 
           {/* OTP verify step */}
-          <div id="authVerify" style={{ display: "none", flexDirection: "column", gap: 17 }}>
+          <form id="authVerify" onSubmit={(e) => e.preventDefault()} style={{ display: "none", flexDirection: "column", gap: 17 }}>
             <p className="fuel-hint">A 6-digit code was sent to <b id="verifyEmail"></b></p>
             <input id="otpCode" type="number" placeholder="6-digit code" className="fuel-input" maxLength={6} />
-            <button className="fuel-btn" id="otpSubmit">Verify</button>
-          </div>
+            <button type="button" className="fuel-btn" id="otpSubmit">Verify</button>
+          </form>
 
           {/* Signin form */}
-          <div id="authSignin" style={{ display: "none", flexDirection: "column", gap: 17 }}>
+          <form id="authSignin" onSubmit={(e) => e.preventDefault()} style={{ display: "none", flexDirection: "column", gap: 17 }}>
             <input id="siEmail" type="email" placeholder="Email address" className="fuel-input" autoComplete="email" />
             <input id="siPassword" type="password" placeholder="Password" className="fuel-input" autoComplete="current-password" />
-            <button className="fuel-btn" id="siSubmit">Sign in</button>
-          </div>
+            <button type="button" className="fuel-btn" id="siSubmit">Sign in</button>
+          </form>
         </div>
       </div>
 

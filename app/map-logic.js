@@ -56,6 +56,7 @@ let amenShop = false;          // convenience store stations only
 let routeSet = null;           // Set of station ids along the active route
 let routeDest = null;          // { lat, lng, label } of the active route's destination
 let routeFrom = null;          // [lng, lat] origin used for the route
+let routeRanks = new Map();    // station id -> 1..5 cheapest-along-route rank (map badges)
 const brandTownCount = new Map(); // "BRAND|Town, Province" -> station count
 
 const brandDisplay = b =>
@@ -441,7 +442,9 @@ function renderStations() {
     el.className = "stpin" + (s.id === selectedId ? " selected" : "");
     const shown = rep ? rep.price : (pr ? pr.range[0] : null);
     const cls = pr && !rep ? (pr.range[0] <= lo ? "cheap" : pr.range[0] >= hi ? "pricey" : "") : "";
-    el.innerHTML = `${rep ? `<div class="rbadge">${icon("message-circle", 9)} ${rep.count}</div>` : ""}
+    const rank = routeRanks.get(s.id); // cheapest-along-route rank, when a route is active
+    el.innerHTML = `${rank ? `<div class="rankbadge${rank === 1 ? " top" : ""}">${rank}</div>` : ""}
+                    ${rep ? `<div class="rbadge">${icon("message-circle", 9)} ${rep.count}</div>` : ""}
                     <div class="logo" style="background:${st.bg}">${logoHtml(st)}</div>
                     <div class="p ${cls}">${shown != null ? shown.toFixed(2) : "—"}</div>`;
     el.onclick = ev => { ev.stopPropagation(); openSheet(s); };
@@ -1582,12 +1585,15 @@ function clearRoute() {
   routeSet = null;
   routeDest = null;
   routeFrom = null;
+  routeRanks = new Map();
   hideRouteSuggest();
   document.getElementById("routeNav").style.display = "none";
   const rr = document.getElementById("routeResults");
   if (rr) { rr.style.display = "none"; rr.innerHTML = ""; }
   if (map.getLayer("routeLine")) map.removeLayer("routeLine");
   if (map.getSource("route")) map.removeSource("route");
+  stationMarkers.forEach(m => m.remove()); // redraw without rank badges
+  stationMarkers.clear();
   renderStations();
 }
 document.getElementById("routeClose").onclick = () => {
@@ -1715,22 +1721,24 @@ async function runRouteTo(to, label) {
     }
     map.fitBounds([[w, so], [e, no]], { padding: 60 });
     map.once("moveend", renderStations);
+    /* cheapest stations along route — compute the ranks BEFORE rendering so the
+       map markers can carry ①②③ badges, then redraw markers to show them */
+    const cumKm = routeCumKm(coords);
+    const totalKm = (osrm.routes[0].distance || 0) / 1000;
+    const priced = [...ids]
+      .map(id => stations.find(s => s.id === id))
+      .filter(Boolean)
+      .map(s => ({ s, pr: priceFor(s, fuel), km: stationKmAlong(s, coords, cumKm, step) }))
+      .filter(x => x.pr?.range?.[0] != null)
+      .sort((a, b) => a.pr.range[0] - b.pr.range[0])
+      .slice(0, 5);
+    routeRanks = new Map(priced.map((x, i) => [x.s.id, i + 1]));
+    stationMarkers.forEach(m => m.remove()); // force redraw so rank badges appear
+    stationMarkers.clear();
     renderStations();
 
-    /* cheapest stations along route */
     const rr = document.getElementById("routeResults");
     if (rr) {
-      const cumKm = routeCumKm(coords);
-      const totalKm = (osrm.routes[0].distance || 0) / 1000;
-
-      const priced = [...ids]
-        .map(id => stations.find(s => s.id === id))
-        .filter(Boolean)
-        .map(s => ({ s, pr: priceFor(s, fuel), km: stationKmAlong(s, coords, cumKm, step) }))
-        .filter(x => x.pr?.range?.[0] != null)
-        .sort((a, b) => a.pr.range[0] - b.pr.range[0])
-        .slice(0, 5);
-
       if (priced.length) {
         const deltaHtml = id => {
           const s = stations.find(st => st.id === id);
@@ -1739,10 +1747,11 @@ async function runRouteTo(to, label) {
           if (d == null || Math.abs(d) < 0.005) return "";
           return `<span class="rp-delta" style="color:${d < 0 ? "var(--green)" : "var(--red)"}">${d < 0 ? "▼" : "▲"}₱${Math.abs(d).toFixed(2)}</span>`;
         };
-        const stationRows = priced.map(({ s, pr }) => {
+        const stationRows = priced.map(({ s, pr }, i) => {
           const st = brandStyle(s.brand);
           const area = pr.area ? pr.area.city : (s.town || "");
           return `<div class="rp-ritem" data-id="${esc(s.id)}">` +
+            `<div class="rp-rank${i === 0 ? " top" : ""}">${i + 1}</div>` +
             `<div class="rp-rbrand" style="background:${st.bg}">${logoHtml(st, 16)}</div>` +
             `<div class="rp-rinfo">` +
               `<div class="rp-rname">${esc(s.name)}</div>` +
@@ -1752,11 +1761,25 @@ async function runRouteTo(to, label) {
           `</div>`;
         }).join("");
 
+        // Collapsed by default so the route stays visible. The AI tip (one line)
+        // shows immediately; the full ranked list sits behind a toggle and the
+        // map markers carry the matching ①②③ badges.
         rr.innerHTML =
           `<div class="rp-tip" id="rpTip" style="display:none"></div>` +
-          `<div class="rp-rhdr">Cheapest along route · ${esc(fuelLabel())}</div>` +
-          stationRows;
+          `<button class="rp-toggle" id="rpToggle" aria-expanded="false">` +
+            `<span>Cheapest along route · ${esc(fuelLabel())}</span>` +
+            `<span class="rp-caret">▾</span>` +
+          `</button>` +
+          `<div class="rp-list" id="rpList" style="display:none">${stationRows}</div>`;
         rr.style.display = "";
+        const rpToggle = document.getElementById("rpToggle");
+        const rpList = document.getElementById("rpList");
+        rpToggle.onclick = () => {
+          const open = rpList.style.display !== "none";
+          rpList.style.display = open ? "none" : "";
+          rpToggle.setAttribute("aria-expanded", String(!open));
+          rpToggle.querySelector(".rp-caret").textContent = open ? "▾" : "▴";
+        };
         rr.querySelectorAll(".rp-ritem").forEach(el => {
           el.addEventListener("click", () => {
             const st = stations.find(s => s.id === el.dataset.id);

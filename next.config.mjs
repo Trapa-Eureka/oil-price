@@ -5,6 +5,16 @@ const isDev = process.env.NODE_ENV === "development";
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   productionBrowserSourceMaps: false,
+  // The repo lives on an external volume (/Volumes/T7) where webpack's
+  // persistent filesystem cache fails its atomic `rename(*.pack.gz_ → *.pack.gz)`
+  // intermittently. A half-written cache leaves stale .next/server chunks, which
+  // surface as dev-only 500s ("Cannot find module './NNN.js'" / "Cannot read
+  // properties of undefined (reading 'call')") that only clear on a restart.
+  // In-memory caching keeps rebuilds fast without ever touching the flaky disk.
+  webpack(config, { dev }) {
+    if (dev) config.cache = { type: "memory" };
+    return config;
+  },
   async headers() {
     return [
       {

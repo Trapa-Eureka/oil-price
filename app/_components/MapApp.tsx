@@ -8,6 +8,7 @@ import {
   Calculator,
   Camera,
   ChevronDown,
+  Fuel,
   MapPin,
   Heart,
   List,
@@ -17,13 +18,16 @@ import {
   Route,
   Search,
   Share2,
+  User,
   X,
 } from "lucide-react";
 import { initApp } from "../map-logic";
+import { initFuelAuth } from "../fuel-log";
 
 export default function MapApp() {
   useEffect(() => {
     initApp(maplibregl);
+    initFuelAuth();
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
@@ -49,6 +53,7 @@ export default function MapApp() {
       <div className="bottombar">
         <button className="listbtn" id="routeBtn"><Route size={16} className="lic" /> Route</button>
         <button className="listbtn" id="listBtn"><List size={16} className="lic" /> List view</button>
+        <button className="listbtn" id="myBtn" style={{ display: "none" }}><User size={16} className="lic" /> My</button>
       </div>
 
       <div className="routepanel" id="routePanel" style={{ display: "none" }}>
@@ -121,6 +126,7 @@ export default function MapApp() {
           <button className="act" id="reportBtn"><span className="ic"><MessageCircle size={21} /></span>Report</button>
           <button className="act" id="costBtn"><span className="ic"><Calculator size={21} /></span>Cost</button>
           <button className="act" id="shareBtn"><span className="ic"><Share2 size={21} /></span>Share</button>
+          <button className="act" id="logBtn"><span className="ic"><Fuel size={21} /></span>Log</button>
           <a className="go" id="goBtn" target="_blank" rel="noopener"><Navigation size={16} className="lic" /> <span id="goLbl">Go</span></a>
         </div>
         <div className="rform" id="rform">
@@ -144,6 +150,94 @@ export default function MapApp() {
         </div>
         <div className="sparkline" id="shSparkline" style={{ display: "none" }}></div>
         <div className="note" id="shNote"></div>
+      </div>
+
+      {/* ── Auth Modal ─────────────────────────────── */}
+      <div className="fuel-overlay" id="authModal" style={{ display: "none" }}>
+        <div className="fuel-card">
+          <div className="fuel-head">
+            <span>Account</span>
+            <button className="fuel-x" id="authClose"><X size={18} /></button>
+          </div>
+          <div className="auth-tabs">
+            <button className="auth-tab active" id="authTab-signup">Sign up</button>
+            <button className="auth-tab" id="authTab-signin">Sign in</button>
+          </div>
+          <div id="authErr" className="fuel-err"></div>
+
+          {/* Signup form */}
+          <div id="authSignup" style={{ display: "flex", flexDirection: "column", gap: 17 }}>
+            <input id="suName" type="text" placeholder="Full name" className="fuel-input" autoComplete="name" />
+            <input id="suEmail" type="email" placeholder="Email address" className="fuel-input" autoComplete="email" />
+            <div className="pw-wrap">
+              <input id="suPassword" type="password" placeholder="Password" className="fuel-input" autoComplete="new-password" />
+              <div className="pw-hint" style={{ fontSize: 13, color: "#707070" }}>Uppercase, lowercase, numbers &amp; special characters<br />(min 8 chars)</div>
+              <div className="pw-strength" id="pwStrength" style={{ display: "none" }}>
+                <div className="pw-bar"><div className="pw-fill" id="pwFill"></div></div>
+                <span className="pw-label" id="pwLabel"></span>
+              </div>
+            </div>
+            <input id="suConfirm" type="password" placeholder="Confirm password" className="fuel-input" autoComplete="new-password" />
+            <button className="fuel-btn" id="suSubmit">Create account</button>
+          </div>
+
+          {/* OTP verify step */}
+          <div id="authVerify" style={{ display: "none", flexDirection: "column", gap: 17 }}>
+            <p className="fuel-hint">A 6-digit code was sent to <b id="verifyEmail"></b></p>
+            <input id="otpCode" type="number" placeholder="6-digit code" className="fuel-input" maxLength={6} />
+            <button className="fuel-btn" id="otpSubmit">Verify</button>
+          </div>
+
+          {/* Signin form */}
+          <div id="authSignin" style={{ display: "none", flexDirection: "column", gap: 17 }}>
+            <input id="siEmail" type="email" placeholder="Email address" className="fuel-input" autoComplete="email" />
+            <input id="siPassword" type="password" placeholder="Password" className="fuel-input" autoComplete="current-password" />
+            <button className="fuel-btn" id="siSubmit">Sign in</button>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Fuel Log Modal ─────────────────────────── */}
+      <div className="fuel-overlay" id="logModal" style={{ display: "none" }}>
+        <div className="fuel-card">
+          <div className="fuel-head">
+            <span>Fuel Log</span>
+            <button className="fuel-x" id="logClose"><X size={18} /></button>
+          </div>
+          <div className="fuel-station-nm" id="logStLabel"></div>
+          {/* hidden station metadata */}
+          <input type="hidden" id="logStId" />
+          <input type="hidden" id="logStBrand" />
+          <input type="hidden" id="logStCity" />
+          <input type="hidden" id="logStLat" />
+          <input type="hidden" id="logStLon" />
+          <input type="hidden" id="logFuelKey" />
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <input id="logDate" type="date" className="fuel-input" />
+            <input id="logPrice" type="number" step="0.01" min="30" max="250" placeholder="Price per liter (₱/L)" className="fuel-input" />
+            <input id="logLiters" type="number" step="0.01" min="0.1" max="500" placeholder="Liters filled (optional)" className="fuel-input" />
+            <input id="logOdo" type="number" step="1" min="0" max="9999999" placeholder="Odometer reading km (optional)" className="fuel-input" />
+          </div>
+          <div id="logErr" className="fuel-err"></div>
+          <div className="fuel-row">
+            <button className="fuel-btn" id="logOk">Ok</button>
+            <button className="fuel-btn fuel-btn-cancel" id="logCancel">Cancel</button>
+          </div>
+        </div>
+      </div>
+
+      {/* ── My Panel ──────────────────────────────── */}
+      <div className="listpanel" id="myPanel">
+        <div className="lhead">
+          <span className="ttl">My Fuel Log</span>
+          <div className="my-user-info">
+            <div id="myName"></div>
+            <div id="myEmail"></div>
+          </div>
+          <button className="close" id="myLogout" style={{ whiteSpace: "nowrap", width: "auto", padding: "0 12px" }}>Logout</button>
+          <button className="close" id="myClose"><X size={14} className="lic" /></button>
+        </div>
+        <div className="rows" id="myContent"></div>
       </div>
     </>
   );

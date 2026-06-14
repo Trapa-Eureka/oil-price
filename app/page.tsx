@@ -1,7 +1,7 @@
 import { Metadata } from "next";
 import { promises as fs } from "fs";
 import path from "path";
-import MapApp from "./_components/MapApp";
+import MapAppClient from "./_components/MapAppClient";
 
 const ROOT = process.cwd();
 const FUEL_LABELS: Record<string, string> = {
@@ -90,5 +90,5 @@ export async function generateMetadata({
 }
 
 export default function Home() {
-  return <MapApp />;
+  return <MapAppClient />;
 }

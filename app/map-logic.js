@@ -289,7 +289,7 @@ function setupClusterLayers() {
       layout: {
         "text-field": "{point_count_abbreviated}",
         "text-size": 13,
-        "text-font": ["Open Sans Bold", "Arial Unicode MS Bold"],
+        "text-font": ["Noto Sans Bold"],
         visibility: "none",
       },
       paint: { "text-color": "#fff" },
@@ -397,8 +397,7 @@ function renderStations() {
   }
   visible = visible.filter(stationOk);
 
-  // cluster mode: zoom 13–14.5, no focusArea, no routeSet
-  const useCluster = clusterReady && z < CLUSTER_ZOOM && !focusArea && !routeSet;
+  const useCluster = false;
   if (useCluster) {
     try {
       stationMarkers.forEach(m => m.remove());
@@ -594,6 +593,7 @@ function openSheet(s) {
     document.getElementById("goLbl").textContent = "Go";
     goBtn.onclick = null;
   }
+  document.getElementById("logBtn").onclick = () => window.__openFuelLog?.(s, fuel);
   sheet.classList.add("open");
   // shareable URL: copying the address bar now links straight to this station
   history.replaceState(null, "", `?station=${encodeURIComponent(s.id)}`);

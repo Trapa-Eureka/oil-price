@@ -322,9 +322,9 @@ export function initFuelAuth() {
   $("logOk")?.addEventListener("click", doLog);
   $("logCancel")?.addEventListener("click", closeLog);
 
-  // my panel
+  // my panel (closed by dragging the header down or tapping the map — see
+  // attachPanelDrag/closeOpenPanels in map-logic.js, matching the station sheet)
   $("myBtn")?.addEventListener("click", openMy);
-  $("myClose")?.addEventListener("click", closeMy);
   $("myLogout")?.addEventListener("click", doLogout);
 
   // global hook for map-logic.js openSheet()

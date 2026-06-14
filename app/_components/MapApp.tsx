@@ -90,7 +90,6 @@ export default function MapApp() {
           <button className="close" id="lFavToggle" style={{ width: "auto", padding: "0 12px" }}>
             <Heart size={13} className="lic" /> Favorites
           </button>
-          <button className="close" id="lClose"><X size={14} className="lic" /></button>
         </div>
         <div className="rform" id="lAreaAlertForm" style={{ margin: "0 20px 10px", display: "none" }}>
           <input id="lAreaPrice" type="number" step="0.01" min="30" max="250" placeholder="Area avg at or below (₱/L)" />
@@ -235,7 +234,6 @@ export default function MapApp() {
             <div id="myEmail"></div>
           </div>
           <button className="close" id="myLogout" style={{ whiteSpace: "nowrap", width: "auto", padding: "0 12px" }}>Logout</button>
-          <button className="close" id="myClose"><X size={14} className="lic" /></button>
         </div>
         <div className="rows" id="myContent"></div>
       </div>

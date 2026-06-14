@@ -641,6 +641,7 @@ _mapEl.addEventListener("touchend", (e) => {
   if (dx > 12 || dy > 12) return; // pan/zoom gesture, not a tap
   if (e.target.closest(".stpin, .citychip")) return; // tapped a marker or chip
   closeSheet();
+  closeOpenPanels();
 }, { passive: true });
 
 // Desktop (mouse) sheet-closing: DOM click events that originate inside the
@@ -651,7 +652,16 @@ _mapEl.addEventListener("touchend", (e) => {
 _mapEl.addEventListener("click", (e) => {
   if (e.target.closest(".stpin, .citychip")) return;
   closeSheet();
+  closeOpenPanels();
 });
+
+// List view / My panels close like the station sheet: tap the map behind them
+// (handled above) or drag the panel header down. closeOpenPanels() is shared by
+// both gestures. We query by id so it works regardless of init order.
+function closeOpenPanels() {
+  document.getElementById("listPanel")?.classList.remove("open");
+  document.getElementById("myPanel")?.classList.remove("open");
+}
 
 /* Mobile keyboards overlay the page instead of resizing it, hiding the
    bottom sheet (and its price inputs). Rather than lifting the sheet (which
@@ -985,7 +995,6 @@ document.getElementById("listBtn").onclick = () => {
     ease: "power2.out", clearProps: "all", delay: 0.12,
   });
 };
-document.getElementById("lClose").onclick = () => listPanel.classList.remove("open");
 
 function syncAreaAlertBtn() {
   const btn = document.getElementById("lAreaAlertBtn");
@@ -1515,6 +1524,37 @@ sheet.addEventListener("touchend", (e) => {
     }, { once: true });
   }
 });
+
+/* ---------- List view / My panel: drag-to-dismiss (same UX as the sheet) ----------
+   The drag must start on the header (.lhead) so the scrollable .rows list keeps
+   its own native touch scrolling. Below the threshold the panel snaps back;
+   past it we drop the .open class and the CSS transition slides it away. */
+function attachPanelDrag(panel) {
+  if (!panel) return;
+  const head = panel.querySelector(".lhead");
+  if (!head) return;
+  let startY = null;
+  head.addEventListener("touchstart", (e) => {
+    if (e.target.closest("button, input, a, select")) return;
+    startY = e.touches[0].clientY;
+    panel.style.transition = "none";
+  }, { passive: true });
+  head.addEventListener("touchmove", (e) => {
+    if (startY === null) return;
+    const dy = e.touches[0].clientY - startY;
+    panel.style.transform = dy > 0 ? `translateY(${dy}px)` : ""; // downward only
+  }, { passive: true });
+  head.addEventListener("touchend", (e) => {
+    if (startY === null) return;
+    const dy = e.changedTouches[0].clientY - startY;
+    startY = null;
+    panel.style.transition = ""; // restore the stylesheet's .32s slide
+    panel.style.transform = "";  // clear the inline drag offset
+    if (dy > 70) panel.classList.remove("open");
+  });
+}
+attachPanelDrag(document.getElementById("listPanel"));
+attachPanelDrag(document.getElementById("myPanel"));
 
 /* ---------- stations along a route (OSRM) ---------- */
 const routePanel = document.getElementById("routePanel");

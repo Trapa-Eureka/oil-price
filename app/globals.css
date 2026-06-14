@@ -133,6 +133,7 @@
   }
   .sheet .nm { font-size: 20px; font-weight: 800; color: var(--ink); }
   .sheet .sub { font-size: 13px; color: var(--muted); margin-top: 3px; }
+  .sheet .hours { font-size: 11px; color: var(--muted); margin-top: 2px; }
   .sheet .bigprice { text-align: right; }
   .sheet .bigprice .lbl { font-size: 13px; color: var(--muted); }
   .sheet .bigprice .val { font-size: 28px; font-weight: 800; color: var(--ink); letter-spacing: -.5px; }

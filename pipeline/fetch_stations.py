@@ -150,6 +150,9 @@ def _google_station(place, existing_coords):
     oh = place.get("regularOpeningHours", {})
     if oh.get("openNow") and len(oh.get("periods", [])) == 1:
         entry["h24"] = 1
+    elif oh.get("weekdayDescriptions"):
+        # e.g. ["Monday: 6:00 AM – 10:00 PM", ...]
+        entry["hours"] = "; ".join(oh["weekdayDescriptions"])
     return entry
 
 
@@ -286,8 +289,11 @@ def fetch_osm():
             "lat": round(lat, 6),
             "lon": round(lon, 6),
         }
-        if tags.get("opening_hours", "").strip() == "24/7":
+        oh = tags.get("opening_hours", "").strip()
+        if oh == "24/7":
             entry["h24"] = 1
+        elif oh:
+            entry["hours"] = oh  # e.g. "Mo-Fr 06:00-22:00; Sa-Su 07:00-21:00"
         if tags.get("car_wash") == "yes":
             entry["wash"] = 1
         if tags.get("shop") in ("convenience", "kiosk", "yes"):

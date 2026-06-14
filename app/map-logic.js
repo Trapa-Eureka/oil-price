@@ -14,9 +14,11 @@ export function initApp(maplibregl) {
 
 const FUELS = [
   { key: "DIESEL", label: "Diesel", slug: "diesel-price" },
+  { key: "DIESEL PLUS", label: "Diesel Plus", slug: "diesel-plus-price" },
   { key: "RON 91", label: "Gasoline · RON 91", slug: "gasoline-ron91-price" },
   { key: "RON 95", label: "Gasoline · RON 95", slug: "gasoline-ron95-price" },
   { key: "RON 97", label: "Gasoline · RON 97", slug: "gasoline-ron97-price" },
+  { key: "KEROSENE", label: "Kerosene", slug: "kerosene-price" },
 ];
 const BRAND_STYLE = {
   PETRON:      { bg: "#fff", txt: "P",  logo: "/images/brands/petron.png", logoSize: 22 },
@@ -351,6 +353,17 @@ function openSheet(s) {
   const areaName = pr && pr.area ? `${pr.area.city}, ${pr.area.province}` : "—";
   document.getElementById("shSub").textContent =
     `${s.brand === "INDEPENDENT" ? "Independent" : s.brand.charAt(0) + s.brand.slice(1).toLowerCase()} · ${s.town || areaName}`;
+  // operating hours (from OSM opening_hours tag; absent until next pipeline run)
+  const hoursEl = document.getElementById("shHours");
+  if (s.hours) {
+    hoursEl.textContent = `🕐 ${s.hours}`;
+    hoursEl.style.display = "";
+  } else if (s.h24) {
+    hoursEl.textContent = "🕐 Open 24/7";
+    hoursEl.style.display = "";
+  } else {
+    hoursEl.style.display = "none";
+  }
   // link to the area's weekly summary page for the selected fuel (shareable,
   // price-bearing OG preview)
   const pageEl = document.getElementById("shPage");

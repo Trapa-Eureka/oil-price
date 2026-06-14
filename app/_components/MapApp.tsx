@@ -104,6 +104,7 @@ export default function MapApp() {
             <div style={{ minWidth: 0 }}>
               <div className="nm" id="shName">—</div>
               <div className="sub" id="shSub">—</div>
+              <div className="hours" id="shHours" style={{ display: "none" }}></div>
               <a className="pagelink" id="shPage" style={{ display: "none" }}></a>
             </div>
           </div>

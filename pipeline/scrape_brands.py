@@ -27,7 +27,7 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-FUELS = {"DIESEL", "RON 91", "RON 95", "RON 97"}
+FUELS = {"DIESEL", "RON 91", "RON 95", "RON 97", "DIESEL PLUS", "KEROSENE"}
 
 # Luzon sub-regions: if a scraper only returns one "Luzon" bucket,
 # propagate it to all Luzon sub-regions in the DOE data.
@@ -221,12 +221,40 @@ def scrape_phoenix() -> dict:
     return _parse_price_table(html, "PHOENIX") if html else {}
 
 
+def scrape_flying_v() -> dict:
+    # Verify URL at: https://flyingv.com.ph (Fuel Prices page)
+    html = _get("https://flyingv.com.ph/fuel-prices/")
+    return _parse_price_table(html, "FLYING V") if html else {}
+
+
+def scrape_unioil() -> dict:
+    # Verify URL at: https://www.unioil.com.ph (Fuel Prices page)
+    html = _get("https://www.unioil.com.ph/fuel-prices/")
+    return _parse_price_table(html, "UNIOIL") if html else {}
+
+
+def scrape_jetti() -> dict:
+    # Verify URL at: https://jettipetroleum.com (Fuel Prices page)
+    html = _get("https://jettipetroleum.com/fuel-prices/")
+    return _parse_price_table(html, "JETTI") if html else {}
+
+
+def scrape_cleanfuel() -> dict:
+    # Verify URL at: https://www.cleanfuel.com.ph (Fuel Prices page)
+    html = _get("https://www.cleanfuel.com.ph/fuel-prices/")
+    return _parse_price_table(html, "CLEANFUEL") if html else {}
+
+
 _SCRAPERS = {
     "SHELL": scrape_shell,
     "PETRON": scrape_petron,
     "CALTEX": scrape_caltex,
     "SEAOIL": scrape_seaoil,
     "PHOENIX": scrape_phoenix,
+    "FLYING V": scrape_flying_v,
+    "UNIOIL": scrape_unioil,
+    "JETTI": scrape_jetti,
+    "CLEANFUEL": scrape_cleanfuel,
 }
 
 

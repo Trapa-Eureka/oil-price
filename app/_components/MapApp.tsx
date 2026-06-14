@@ -7,6 +7,7 @@ import {
   Bell,
   Calculator,
   Camera,
+  ChevronDown,
   MapPin,
   Heart,
   List,
@@ -65,12 +66,18 @@ export default function MapApp() {
         <div className="lhead">
           <span className="ttl" id="lTitle">Stations in view</span>
           <span className="cnt" id="lCount"></span>
-          <select id="lSort" className="lsort">
-            <option value="price-asc">Cheapest</option>
-            <option value="price-desc">Priciest</option>
-            <option value="dist-asc">Nearest</option>
-            <option value="dist-desc">Farthest</option>
-          </select>
+          <div className="lsort-wrap" id="lSortWrap">
+            <button id="lSortBtn" className="lsort">
+              <span id="lSortLabel">Cheapest</span>
+              <ChevronDown size={11} />
+            </button>
+            <div className="lsort-menu" id="lSortMenu">
+              <div className="lsort-item active" data-val="price-asc">Cheapest</div>
+              <div className="lsort-item" data-val="price-desc">Priciest</div>
+              <div className="lsort-item" data-val="dist-asc">Nearest</div>
+              <div className="lsort-item" data-val="dist-desc">Farthest</div>
+            </div>
+          </div>
           <button className="close" id="lFavToggle" style={{ width: "auto", padding: "0 12px" }}>
             <Heart size={13} className="lic" /> Favorites
           </button>

@@ -697,6 +697,7 @@ function effectivePrice(s) {
 }
 
 let listFavMode = false;
+let lSortValue = "price-asc";
 
 function stationDistKm(s) {
   const ref = savedLoc || { lat: map.getCenter().lat, lng: map.getCenter().lng };
@@ -738,7 +739,7 @@ function buildList() {
         : stations.filter(s => s.lat > b.getSouth() && s.lat < b.getNorth() &&
                                s.lon > b.getWest() && s.lon < b.getEast());
     if (!listFavMode) pool = pool.filter(stationOk);
-    const sortMode = document.getElementById("lSort")?.value || "price-asc";
+    const sortMode = lSortValue;
     const visible = pool
       .map(s => ({ s, p: effectivePrice(s), d: stationDistKm(s) }))
       .sort((a, b) => {
@@ -815,7 +816,23 @@ document.getElementById("listBtn").onclick = () => {
   });
 };
 document.getElementById("lClose").onclick = () => listPanel.classList.remove("open");
-document.getElementById("lSort").onchange = () => buildList();
+(function () {
+  const btn = document.getElementById("lSortBtn");
+  const menu = document.getElementById("lSortMenu");
+  if (!btn || !menu) return;
+  btn.onclick = (e) => { e.stopPropagation(); menu.classList.toggle("open"); };
+  menu.querySelectorAll(".lsort-item").forEach(item => {
+    item.onclick = () => {
+      lSortValue = item.dataset.val;
+      document.getElementById("lSortLabel").textContent = item.textContent;
+      menu.querySelectorAll(".lsort-item").forEach(i => i.classList.remove("active"));
+      item.classList.add("active");
+      menu.classList.remove("open");
+      buildList();
+    };
+  });
+  document.addEventListener("click", () => menu.classList.remove("open"));
+})();
 document.getElementById("lFavToggle").onclick = () => {
   listFavMode = !listFavMode;
   buildList();

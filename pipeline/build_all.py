@@ -229,6 +229,12 @@ def main():
              {norm(a["province"]) for a in areas.values() if a["province"]}
     prov_norms = set(by_province.keys())
     used = set()
+    # known-good centroids for areas the gazetteer resolves to a namesake
+    # elsewhere (e.g. "Quezon City" drifting to a "Quezon" in Mindanao).
+    # Keyed by the original "City|Province" area key; wins over the gazetteer.
+    AREA_COORD_OVERRIDE = {
+        "Quezon City|Metro Manila": (14.6760, 121.0437),
+    }
     geocoded, dropped = {}, []
     for key, a in areas.items():
         hit = geocode(a["city"], a["province"], index, by_province, used,
@@ -247,6 +253,9 @@ def main():
         t = town_lookup.get((norm(a["city"]), norm(a["province"])))
         if t:
             lat, lon = t
+        ov = AREA_COORD_OVERRIDE.get(key)
+        if ov:  # explicit override beats gazetteer + town centroid
+            lat, lon = ov
         a["lat"], a["lon"] = round(lat, 5), round(lon, 5)
         geocoded[key] = a
     print(f"areas: {len(areas)}  geocoded: {len(geocoded)}  dropped: {len(dropped)}")

@@ -235,8 +235,25 @@ def main():
     AREA_COORD_OVERRIDE = {
         "Quezon City|Metro Manila": (14.6760, 121.0437),
     }
+    # OCR mangles some province labels; normalise so chips group under the right
+    # province and geocoding can scope correctly.
+    PROVINCE_FIX = {
+        "Davao del": "Davao del Norte",
+        "Lanao del": "Lanao del Norte",
+        "Norte": "Camarines Norte",
+        "SAakmlaanr": "Samar",
+        "NegroAsk lOarniental": "Negros Oriental",
+    }
+    # ambiguous/mis-OCR'd source rows (no such municipality in that province) the
+    # gazetteer resolves to the wrong island; drop rather than show a misplaced
+    # chip — revisit with the source PDF to restore correct coordinates.
+    AREA_DROP = {"San Jose|Aklan", "Anda|Iloilo"}
     geocoded, dropped = {}, []
     for key, a in areas.items():
+        if key in AREA_DROP:
+            dropped.append(f'{a["city"]} ({a["province"]}) — ambiguous source')
+            continue
+        a["province"] = PROVINCE_FIX.get(a["province"], a["province"])
         hit = geocode(a["city"], a["province"], index, by_province, used,
                       strays, prov_norms)
         if not hit:

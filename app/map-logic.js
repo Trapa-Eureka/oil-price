@@ -12,6 +12,10 @@ export function initApp(maplibregl) {
   if (typeof window === "undefined" || window.__fwInit) return;
   window.__fwInit = true;
 
+  // lock the page so iOS can't rubber-band-scroll off-screen sheets into view
+  // (CSS also targets body:has(#map); this covers engines without :has support)
+  document.body.classList.add("map-page");
+
 const FUELS = [
   { key: "DIESEL", label: "Diesel", slug: "diesel-price" },
   { key: "DIESEL PLUS", label: "Diesel Plus", slug: "diesel-plus-price" },

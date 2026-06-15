@@ -11,8 +11,14 @@
     font-family: -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
   }
   /* the map app must never scroll (a translated-away sheet would otherwise be
-     scroll-revealed); SEO pages have no #map and scroll normally */
-  body:has(#map) { overflow: hidden; overscroll-behavior: none; }
+     scroll-revealed); SEO pages have no #map and scroll normally.
+     position:fixed fully pins the page so iOS Safari can't rubber-band-scroll
+     an off-screen sheet/panel into view. .map-page is added by initApp() so
+     this holds even on engines without :has() support. */
+  body:has(#map), body.map-page {
+    overflow: hidden; overscroll-behavior: none;
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+  }
   #map { position: absolute; inset: 0; }
 
   /* ---------- top bar ---------- */
@@ -133,9 +139,16 @@
     background: #fff; border-radius: var(--sheet-radius) var(--sheet-radius) 0 0;
     box-shadow: 0 -6px 24px rgba(0,0,0,.18);
     padding: 18px 20px calc(16px + env(safe-area-inset-bottom));
-    transform: translateY(110%); transition: transform .25s ease;
+    transform: translateY(110%);
+    /* visibility:hidden when closed keeps the off-screen sheet out of iOS's
+       scrollable-overflow area, so a rubber-band scroll can't reveal it */
+    visibility: hidden;
+    transition: transform .25s ease, visibility 0s linear .25s;
   }
-  .sheet.open { transform: translateY(0); }
+  .sheet.open {
+    transform: translateY(0); visibility: visible;
+    transition: transform .25s ease;
+  }
   .sheet .row1 { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
   .sheet .logo {
     width: 34px; height: 34px; border-radius: 9px; color: #fff; flex: 0 0 auto;

@@ -1396,6 +1396,13 @@ searchInput.addEventListener("input", () => {
           searchResults.classList.remove("show");
           const zoom = ["city", "town", "state"].includes(it.addresstype) ? 12.5 : 14.5;
           map.flyTo({ center: [+it.lon, +it.lat], zoom });
+          // render stations at the destination — the global moveend handler only
+          // re-renders on a city/station mode change, so a station→station search
+          // would otherwise land on an empty map behind "Search this area"
+          map.once("moveend", () => {
+            renderStations();
+            document.getElementById("researchBtn").classList.remove("show");
+          });
         };
         searchResults.appendChild(el);
       }

@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
   if (!client)
     return NextResponse.json({ error: "db not configured" }, { status: 503 });
 
-  // Try with created_at filter first; fall back to unfiltered if column missing
+  // Try with ts filter first; fall back to unfiltered if column missing
   let rows: any[] = [];
   const since30 = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString();
   const since14 = new Date(Date.now() - 14 * 24 * 3600 * 1000).toISOString();
@@ -21,8 +21,8 @@ export async function GET(req: NextRequest) {
 
   const withDate = await client
     .from("visits")
-    .select("browser, os, device, city, ip_hash, created_at")
-    .gt("created_at", since30)
+    .select("browser, os, device, city, ip_hash, ts")
+    .gt("ts", since30)
     .limit(50000);
 
   if (!withDate.error) {
@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
   } else if (withDate.error.code === "42P01") {
     return NextResponse.json({ error: "visits table not found" }, { status: 503 });
   } else {
-    // created_at column missing — fetch without date filter
+    // ts column missing — fetch without date filter
     const noDate = await client
       .from("visits")
       .select("browser, os, device, city, ip_hash")
@@ -58,7 +58,7 @@ export async function GET(req: NextRequest) {
     .slice(0, 10)
     .map(([city, count]) => ({ city, count }));
 
-  // daily trend — only available when created_at exists
+  // daily trend — only available when ts exists
   let daily: { date: string; count: number }[] = [];
   if (hasTimestamp) {
     const bucket: Record<string, number> = {};
@@ -67,15 +67,15 @@ export async function GET(req: NextRequest) {
       bucket[d.toISOString().slice(0, 10)] = 0;
     }
     for (const r of rows) {
-      if (r.created_at >= since14) {
-        const day = (r.created_at as string).slice(0, 10);
+      if (r.ts >= since14) {
+        const day = (r.ts as string).slice(0, 10);
         if (day in bucket) bucket[day]++;
       }
     }
     daily = Object.entries(bucket).map(([date, count]) => ({ date, count }));
   }
 
-  const week7Rows = hasTimestamp ? rows.filter((r) => r.created_at >= since7) : [];
+  const week7Rows = hasTimestamp ? rows.filter((r) => r.ts >= since7) : [];
 
   return NextResponse.json({
     totalViews: rows.length,

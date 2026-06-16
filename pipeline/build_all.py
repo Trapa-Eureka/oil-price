@@ -20,7 +20,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from parse_doe_pdf import parse as parse_ncr
-from parse_doe_regional import parse as parse_regional, parse_pages
+from parse_doe_regional import parse as parse_regional
+from parse_nluzon import parse_pages as parse_nluzon_pages
 from ocr_pdf import ocr_pdf
 from scrape_brands import build as build_brand_prices
 
@@ -131,7 +132,7 @@ def geocode(city, province, index, by_province, used, strays, prov_norms):
     if cands:
         scoped = [c for c in cands if np_ and (np_ in norm(c[3]) or norm(c[3]) in np_)]
         pick = max(scoped or cands, key=lambda c: c[2])
-        return pick[0], pick[1], city
+        return pick[0], pick[1], city, pick[3]
     if np_:
         prov_places = [(norm(name), (name, entry))
                        for name, entry in by_province.get(np_, [])]
@@ -145,14 +146,14 @@ def geocode(city, province, index, by_province, used, strays, prov_norms):
         if pool:
             # longer match explains more of the garble; population tie-breaks
             name, e = max(pool, key=lambda v: (len(norm(v[0])), v[1][2]))
-            return e[0], e[1], name
+            return e[0], e[1], name, e[3]
         # OCR misreads ("LATRIDINDAD"): fuzzy match within the province
         import difflib
         close = difflib.get_close_matches(
             nc, [k for k, _ in prov_places], n=1, cutoff=0.8)
         if close:
             name, e = dict(prov_places)[close[0]]
-            return e[0], e[1], name
+            return e[0], e[1], name, e[3]
     return None
 
 
@@ -208,7 +209,7 @@ def main():
     # --- North Luzon (scanned PDF -> OCR) ---
     try:
         if (p := region_pdf("doe_nluzon.pdf")):
-            r = parse_pages(ocr_pdf(p))
+            r = parse_nluzon_pages(ocr_pdf(p))
             weeks["North Luzon"] = r["week"]
             for key, a in r["areas"].items():
                 a["week"] = r["week"]
@@ -275,9 +276,15 @@ def main():
             else:
                 dropped.append(f'{a["city"]} ({a["province"]})')
             continue
-        lat, lon, resolved = hit
+        lat, lon, resolved, gprov = hit
         used.add(norm(resolved))
         a["city"] = resolved.title() if resolved.isupper() else resolved
+        # North Luzon province labels are OCR'd and printed once per group
+        # (sometimes lost across page breaks), so a block can inherit the wrong
+        # neighbour. When the gazetteer resolves the city to a definite province,
+        # trust it over the scanned label (fixes e.g. Balanga -> Bataan).
+        if a.get("region") == "North Luzon" and gprov:
+            a["province"] = re.sub(r"^Province of ", "", gprov)
         if a["province"].isupper():
             a["province"] = a["province"].title()
         # the gazetteer has many same-named barangays; when an official ADM3

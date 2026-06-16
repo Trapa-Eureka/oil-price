@@ -234,7 +234,15 @@ def main():
     # Keyed by the original "City|Province" area key; wins over the gazetteer.
     AREA_COORD_OVERRIDE = {
         "Quezon City|Metro Manila": (14.6760, 121.0437),
+        # gazetteer lists these under a parenthesised old name, or the DOE row
+        # truncates the name, so geocode() misses them. Coords = GeoNames ADM3
+        # centroids (data/PH.txt).
+        "Sominot|Zamboanga del Sur": (8.0383, 123.3767),        # = Don Mariano Marcos
+        "Maragusan|Davao de Oro": (7.33819, 126.16464),         # = San Mariano
+        "President|Cotabato": (7.37336, 125.02991),             # = President Roxas
+        "Remedios T. Romualdez|Agusan del Norte": (9.06464, 125.65427),
     }
+    CITY_RENAME = {"President|Cotabato": "President Roxas"}  # DOE truncates it
     # OCR mangles some province labels; normalise so chips group under the right
     # province and geocoding can scope correctly.
     PROVINCE_FIX = {
@@ -256,8 +264,16 @@ def main():
         a["province"] = PROVINCE_FIX.get(a["province"], a["province"])
         hit = geocode(a["city"], a["province"], index, by_province, used,
                       strays, prov_norms)
+        ov = AREA_COORD_OVERRIDE.get(key)
         if not hit:
-            dropped.append(f'{a["city"]} ({a["province"]})')
+            if ov:  # gazetteer missed it (alias/truncated) — use known coords
+                a["city"] = CITY_RENAME.get(key, a["city"])
+                if a["province"].isupper():
+                    a["province"] = a["province"].title()
+                a["lat"], a["lon"] = round(ov[0], 5), round(ov[1], 5)
+                geocoded[key] = a
+            else:
+                dropped.append(f'{a["city"]} ({a["province"]})')
             continue
         lat, lon, resolved = hit
         used.add(norm(resolved))
@@ -270,7 +286,6 @@ def main():
         t = town_lookup.get((norm(a["city"]), norm(a["province"])))
         if t:
             lat, lon = t
-        ov = AREA_COORD_OVERRIDE.get(key)
         if ov:  # explicit override beats gazetteer + town centroid
             lat, lon = ov
         a["lat"], a["lon"] = round(lat, 5), round(lon, 5)

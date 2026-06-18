@@ -47,6 +47,7 @@ export default function MapApp() {
         <div className="brandpop" id="brandPop"></div>
         <div className="weekbadge" id="weekBadge">DOE week —</div>
         <div className="advbanner" id="advBanner" style={{ display: "none" }}></div>
+        <div className="covbanner" id="coverageBanner" style={{ display: "none" }}></div>
       </div>
 
       <button className="research" id="researchBtn"><RotateCw size={14} className="lic" /> Search this area</button>

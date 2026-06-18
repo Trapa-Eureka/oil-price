@@ -1315,7 +1315,43 @@ Promise.all([
     showAdjustmentBanner();
     renderStations(); // re-render to add price-change indicators now that pricesPrev is loaded
   }).catch(console.error);
+
+  // data-coverage notice (areas DOE didn't fully update this week) — content
+  // lives in data/notice.json so it can be edited/cleared without a code change
+  fetch("data/notice.json").then(r => r.ok ? r.json() : null)
+    .catch(() => null).then(showCoverageNotice);
 });
+
+/* areas the latest DOE release didn't fully cover — a dismissible top banner,
+   suppressed for 12h once the user clicks "Don't show again today" */
+const NOTICE_TTL = 12 * 3600 * 1000;
+function showCoverageNotice(notice) {
+  const el = document.getElementById("coverageBanner");
+  if (!el || !notice || !Array.isArray(notice.areas) || !notice.areas.length) return;
+  if (Date.now() - (+localStorage.fw_notice_dismissed || 0) < NOTICE_TTL) return;
+  // current DOE week, taken from the live data (no manual upkeep in notice.json)
+  const week = (typeof prices !== "undefined" && prices?.weeks)
+    ? (prices.weeks["Metro Manila"] || Object.values(prices.weeks).find(Boolean))
+    : null;
+  el.innerHTML = `
+    <div class="cov-head">
+      <span class="cov-ttl">${esc(notice.title || "Data coverage notice")}</span>
+      <button class="cov-x" id="covX" aria-label="dismiss">✕</button>
+    </div>
+    ${week ? `<div class="cov-week">DOE week: ${esc(week)}</div>` : ""}
+    ${notice.body ? `<div class="cov-body">${esc(notice.body)}</div>` : ""}
+    <ul class="cov-list">${notice.areas.map(a => `<li>${esc(a)}</li>`).join("")}</ul>
+    <label class="cov-dismiss">
+      <input type="checkbox" id="covDontShow"> Don't show again today
+      <span class="cov-sub">(hides for 12 hours)</span>
+    </label>`;
+  el.style.display = "";
+  document.getElementById("covX").onclick = () => { el.style.display = "none"; };
+  document.getElementById("covDontShow").onclick = () => {
+    localStorage.fw_notice_dismissed = Date.now();
+    el.style.display = "none";
+  };
+}
 
 /* ---------- area search (Nominatim + AI natural-language, PH only) ---------- */
 const searchInput = document.getElementById("searchInput");

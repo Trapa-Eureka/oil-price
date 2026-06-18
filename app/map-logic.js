@@ -125,12 +125,31 @@ async function loadReports() {
 let savedLoc = null;
 try { savedLoc = JSON.parse(localStorage.fw_loc || "null"); } catch (e) {}
 
+const MAP_STYLE = "https://tiles.openfreemap.org/styles/liberty";
 const map = new maplibregl.Map({
   container: "map",
-  style: "https://tiles.openfreemap.org/styles/liberty",
+  style: MAP_STYLE,
   center: savedLoc ? [savedLoc.lng, savedLoc.lat] : [121.01, 14.58],
   zoom: savedLoc ? 13.8 : 11,
   attributionControl: { compact: true },
+});
+
+// OpenFreeMap is a free, best-effort tile host; an intermittent
+// ERR_CONNECTION_CLOSED on the style fetch leaves a blank base map until a hard
+// refresh. Re-apply the style automatically so it self-heals. Price pins are
+// DOM markers (not part of the style), so the data stays visible throughout.
+let _styleTries = 0;
+function ensureMapStyle() {
+  if (map.isStyleLoaded() || _styleTries >= 3) return;
+  _styleTries++;
+  try { map.setStyle(MAP_STYLE, { diff: false }); } catch (e) {}
+  setTimeout(ensureMapStyle, 4000);
+}
+setTimeout(ensureMapStyle, 5000);
+// a forced re-style wipes GL layers, so rebuild the cluster layers once a
+// retried style finishes loading (no-op on the initial load)
+map.on("style.load", () => {
+  if (_styleTries > 0) { clusterReady = false; setupClusterLayers(); }
 });
 // the tile style references a few sprite icons it does not ship; feed a
 // transparent pixel so maplibre stops warning about each of them

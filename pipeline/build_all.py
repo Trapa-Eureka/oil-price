@@ -30,7 +30,7 @@ WEB = Path(__file__).parent.parent / "web" / "data"
 MAX_KM = 60.0
 
 REGIONAL_PDFS = [
-    ("doe_visayas.pdf", "Visayas", "June 2-8, 2026"),
+    ("doe_visayas.pdf", "Visayas", None),
     ("doe_mindanao.pdf", "Mindanao", None),
     ("doe_sluzon_iva.pdf", "South Luzon (IV-A)", None),
     ("doe_sluzon_ivb.pdf", "South Luzon (IV-B)", None),
@@ -218,6 +218,18 @@ def main():
     except Exception as e:
         print(f"North Luzon OCR skipped: {e}", file=sys.stderr)
 
+    # Some regional PDFs print the week as just "Tuesday - Monday" with no date
+    # (Visayas, currently), so the parser returns no week. Every DOE region
+    # covers the same week, so borrow a sibling region's parsed week instead of
+    # a hard-coded date that silently goes stale a week later.
+    canon_week = weeks.get("Metro Manila") or next((w for w in weeks.values() if w), None)
+    for k in list(weeks):
+        if not weeks[k]:
+            weeks[k] = canon_week
+    for a in areas.values():
+        if not a.get("week"):
+            a["week"] = canon_week
+
     if not areas:
         print("No DOE PDFs parsed — aborting without overwriting data",
               file=sys.stderr)
@@ -347,9 +359,13 @@ def main():
         used_slugs.add(slug)
         a["slug"] = slug
 
-    # --- brand prices (DOE-derived + optional web scrape) ---
+    # --- brand prices (DOE-derived only) ---
+    # Web scrapers for the brand sites are disabled: their pages moved/404'd or
+    # the domains lapsed (Unioil/Jetti DNS dead), and they contributed nothing
+    # while the DOE-derived table already covers brand×fuel. Re-enable per-site
+    # by running scrape_brands.py directly if a source becomes reliable again.
     try:
-        brand_prices = build_brand_prices(geocoded, run_scrapers=True)
+        brand_prices = build_brand_prices(geocoded, run_scrapers=False)
         total_bp = sum(
             len(fuels)
             for brands in brand_prices.values()

@@ -34,7 +34,51 @@ async function sha24(s: string) {
     .join("").slice(0, 24);
 }
 
+// Maintenance mode: set the MAINTENANCE env var to "1" in Vercel to serve a
+// neutral "we'll be back" page for every page route; unset it to go live again.
+const MAINTENANCE_HTML = `<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#ffffff">
+<title>We'll be back soon</title>
+<style>
+  html,body { height:100%; margin:0; background:#ffffff; }
+  body {
+    display:flex; align-items:center; justify-content:center; min-height:100%;
+    font-family: -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+    color:#111827; padding:24px; -webkit-font-smoothing:antialiased;
+  }
+  .card { max-width:430px; text-align:center; }
+  .dot {
+    width:46px; height:46px; border-radius:999px; margin:0 auto 22px;
+    background:#2563eb;
+  }
+  h1 { font-size:21px; font-weight:700; letter-spacing:-.2px; margin:0 0 12px; color:#111827; }
+  p { font-size:15px; line-height:1.6; color:#6b7280; margin:0; }
+</style>
+</head><body>
+  <div class="card">
+    <div class="dot"></div>
+    <h1>We&rsquo;ll be back soon</h1>
+    <p>We&rsquo;re making some improvements and will be back soon. Thank you for your patience.</p>
+  </div>
+</body></html>`;
+
 export function middleware(req: NextRequest, event: NextFetchEvent) {
+  if (process.env.MAINTENANCE === "1") {
+    return new NextResponse(MAINTENANCE_HTML, {
+      status: 503,
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "Retry-After": "3600",
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_KEY;
   if (url && key) {

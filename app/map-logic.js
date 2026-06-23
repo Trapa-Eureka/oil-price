@@ -1254,7 +1254,7 @@ Promise.all([
   }
   buildAggs();
   document.getElementById("weekBadge").textContent =
-    `DOE weekly data · ${Object.keys(p.areas).length} areas · ${s.length.toLocaleString()} stations nationwide`;
+    `DOE weekly data · ${Object.keys(p.areas).length} areas · ${s.length.toLocaleString()} stations · prices may vary at the pump`;
   buildFilters();
   buildCityMarkers();
   // always render immediately with DOM markers, then enable clustering when style is ready
@@ -1341,7 +1341,7 @@ Promise.all([
     .catch(() => null).then(showCoverageNotice);
 });
 
-/* areas the latest DOE release didn't fully cover — a dismissible top banner,
+/* areas we're still finalizing on our end — a dismissible top banner,
    suppressed for 12h once the user clicks "Don't show again today" */
 const NOTICE_TTL = 12 * 3600 * 1000;
 function showCoverageNotice(notice) {

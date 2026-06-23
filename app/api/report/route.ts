@@ -28,14 +28,16 @@ export async function POST(req: NextRequest) {
   }
   if (!(await plausible(station, fuel, price))) {
     return NextResponse.json(
-      { error: "price far outside the DOE range for this area" },
+      { error: "price is well outside the usual range for this area — please double-check and re-submit" },
       { status: 422 },
     );
   }
   const aiCheck = await plausibleAI(station, fuel, price);
   if (!aiCheck.ok) {
+    // never surface the model's free-text reason verbatim — a fixed, neutral
+    // message keeps generated prose off a user-facing, politically sensitive topic
     return NextResponse.json(
-      { error: aiCheck.reason || "price looks unusual for this station — please verify" },
+      { error: "price looks unusual for this station — please verify" },
       { status: 422 },
     );
   }

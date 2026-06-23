@@ -57,7 +57,7 @@ export async function generateMetadata({
   const base: Metadata = {
     title: "PH Fuel Watch — Philippines Fuel Price Map",
     description:
-      "Live diesel & gasoline prices across the Philippines. DOE weekly data · 12,000+ stations.",
+      "Live diesel & gasoline prices across the Philippines. DOE weekly data · 12,000+ stations. Prices are indicative and may differ at the pump.",
   };
 
   if (!stationId) return base;

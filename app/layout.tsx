@@ -6,7 +6,7 @@ import { Analytics } from "@vercel/analytics/next";
 
 const TITLE = "PH Fuel Watch — Diesel & Gasoline Prices Across the Philippines";
 const DESCRIPTION =
-  "Nationwide fuel price map for the Philippines: diesel and gasoline prices at 10,000+ stations in Metro Manila, Luzon, Visayas, and Mindanao — from DOE weekly monitoring and driver reports.";
+  "Nationwide fuel price map for the Philippines: diesel and gasoline prices at 10,000+ stations in Metro Manila, Luzon, Visayas, and Mindanao — from DOE weekly monitoring and driver reports. Prices are indicative and may differ at the pump.";
 
 // absolute URLs for og:image etc. — Vercel provides the production hostname;
 // fall back to localhost in dev

@@ -75,8 +75,10 @@ def _build_prompt(area_name: str, fuel_label: str, weeks: list, entries: list,
         f"Price history for {fuel_label} in {area_name}, Philippines:\n"
         + "\n".join(lines)
         + (f"\n{nat_line}" if nat_line else "")
-        + "\n\nWrite ONE concise English sentence (max 15 words) summarizing the price trend. "
-        "Be specific: mention direction (rising/falling/stable), total change in ₱, and weeks. "
+        + "\n\nWrite ONE concise, neutral English sentence (max 15 words) stating only the "
+        "factual price trend: direction (rising/falling/stable), total change in ₱, and weeks. "
+        "Do NOT editorialize, assign blame, or comment on government, policy, or affordability; "
+        "treat the figures as indicative DOE-monitoring data, not guaranteed pump prices. "
         "Example: 'Diesel fell ₱1.20 over 4 weeks, now ₱0.60 below the national average.'"
     )
 

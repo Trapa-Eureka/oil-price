@@ -165,9 +165,17 @@ def parse_pages(raw_pages):
     week, region = None, None
     if True:  # keep indentation of the page loop
         pages_words = strip_template_strays(raw_pages)
+        last_cols = None
         for words in pages_words:
             lines = group_lines(words)
             cols = find_header(lines)
+            # some reports print the brand header only on the first page; the
+            # table columns are identical across pages, so reuse the last seen
+            # header layout for header-less pages instead of skipping them
+            if cols:
+                last_cols = cols
+            else:
+                cols = last_cols
             if not cols:
                 continue
             page_text = " ".join(w["text"] for _, ws in lines for w in ws)
@@ -227,7 +235,12 @@ def parse_pages(raw_pages):
                     else:
                         prov_labels.append([y, prov_frag])
 
-                if prod == "RON 100" and cur and cur["rows"]:
+                # flush on every city block (RON 100 starts a new one) even when
+                # the previous block had no priced rows — otherwise a city whose
+                # cells are all "-" (no data that week) never flushes and its
+                # label merges into the next city ("Banga Boracay"). Empty blocks
+                # are dropped in pass 2.
+                if prod == "RON 100" and cur and (cur["rows"] or cur["city_tokens"]):
                     blocks.append(cur)
                     cur = None
                 if cur is None:

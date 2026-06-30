@@ -158,7 +158,11 @@ map.on("styleimagemissing", e => {
   if (!map.hasImage(e.id)) map.addImage(e.id, blankPixel);
 });
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
-map.addControl(new maplibregl.GeolocateControl({ trackUserLocation: true }), "bottom-right");
+map.addControl(new maplibregl.GeolocateControl({
+  trackUserLocation: true,
+  // request GPS-grade fixes (MapLibre defaults to coarse Wi-Fi/IP location)
+  positionOptions: { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 },
+}), "bottom-right");
 
 /* aggregates: province + national fallbacks (fuel -> brand -> [min,max]) */
 let provAgg = {}, natAgg = {};
@@ -1211,7 +1215,7 @@ function autoLocate() {
       if (r === true) toast("Showing stations near you");
     },
     () => {},  // denied/unavailable: keep the default (or last saved) view
-    { timeout: 6000, maximumAge: 600000 },
+    { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 },
   );
 }
 

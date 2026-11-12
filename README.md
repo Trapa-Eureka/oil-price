@@ -1,5 +1,10 @@
 # PH Fuel Watch — nationwide pump price map (prototype)
 
+> **Status:** Ran from June to August 2026. Paused to cut hosting costs.
+> Last price update: 2026-08-21.
+
+Fuel price map for the Philippines, built from DOE weekly PDFs.
+
 Map-based fuel price viewer for the Philippines, modeled on Korean fuel-price
 apps (Opinet-style UX). Zoomed out: per-city/municipality price chips. Zoomed
 in: per-station pins with brand badges and DOE price bands, plus a bottom
@@ -17,7 +22,9 @@ detail sheet. Area search (Nominatim) and "Search this area" re-query included.
   stored in data/reports.json; fresh reports (<7 days) override the DOE band
   on pins and in the detail sheet.
 - **Stations**: OpenStreetMap Overpass (`amenity=fuel`, whole country),
-  ~10,800 stations with brand classification.
+  ~10,800 stations with brand classification. All station IDs in
+  `public/data/stations.json` are OSM IDs; Google Places data is not
+  redistributed in this repository.
 - **Geocoding**: offline GeoNames PH gazetteer (data/PH.txt + admin2Codes.txt)
   for DOE area centroids; stations are assigned to the nearest area (<=60km).
 

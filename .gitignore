@@ -15,6 +15,9 @@ data/ocr_tmp/
 # note: data/stations_raw.json IS committed — CI must not depend on Overpass
 # (it rate-limits datacenter IPs); refresh it locally with fetch_stations.py
 
+# Google Places data: ToS forbids redistribution — never commit
+data/stations_raw_google.json
+
 # runtime user data
 data/reports.json
 

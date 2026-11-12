@@ -1,7 +1,7 @@
 # PH Fuel Watch — nationwide pump price map (prototype)
 
-> **Status:** Ran from June to August 2026. Paused to cut hosting costs.
-> Last price update: 2026-08-21.
+> **Status:** Development started 2026-06-11; live from late June to August
+> 2026. Paused to cut hosting costs. Last price update: 2026-08-21.
 
 Fuel price map for the Philippines, built from DOE weekly PDFs.
 
@@ -116,3 +116,11 @@ The DOE PDFs are messy; the parsers handle:
 - List view, favorites, price alerts
 - Report moderation / outlier filtering
 - Deploy (static data + small API; any PaaS)
+
+## License
+
+Code: [MIT](LICENSE).
+
+Data: station locations are © OpenStreetMap contributors, available under the
+[ODbL](https://www.openstreetmap.org/copyright). Fuel prices come from public
+DOE (Department of Energy, Philippines) reports.
